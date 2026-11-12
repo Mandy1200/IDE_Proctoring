@@ -33,6 +33,12 @@ from proctor.core.models import Event, ReviewEvent
 from proctor.evaluation.metrics import BinaryConfusion
 
 
+# ==============================================================================
+# GROUND TRUTH ANOMALY WINDOW CONTAINER
+# ==============================================================================
+# Explanation:
+#   Represents a human-verified time interval (start and end in seconds from
+#   recording start) during which a deliberate test pattern occurred.
 @dataclass
 class LabeledWindow:
     start_seconds: float
@@ -40,6 +46,11 @@ class LabeledWindow:
     note: str = ""
 
 
+# ==============================================================================
+# LABELED WINDOWS LOADER
+# ==============================================================================
+# Explanation:
+#   Parses ground-truth JSON files specifying deliberate anomaly time windows.
 def load_labels(path: Path) -> list[LabeledWindow]:
     data = json.loads(path.read_text())
     return [
@@ -52,6 +63,17 @@ def _window_contains(window: LabeledWindow, offset_seconds: float) -> bool:
     return window.start_seconds <= offset_seconds <= window.end_seconds
 
 
+# ==============================================================================
+# TEMPORAL ENGINE EVALUATION FUNCTION
+# ==============================================================================
+# Explanation:
+#   Replays an event stream through the TemporalBehaviorEngine and matches
+#   its ReviewEvents against human-labeled ground-truth windows:
+#   - True Positive (TP): A labeled anomaly window where a ReviewEvent fired.
+#   - False Negative (FN): A labeled window that the engine missed.
+#   - False Positive (FP): A ReviewEvent that fired outside any labeled window.
+# Returns:
+#   - (BinaryConfusion, review_events, missed_windows) tuple
 def evaluate(
     events: list[Event], labels: list[LabeledWindow]
 ) -> tuple[BinaryConfusion, list[ReviewEvent], list[LabeledWindow]]:

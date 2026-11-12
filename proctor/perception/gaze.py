@@ -53,6 +53,12 @@ FALLBACK_PITCH_THRESHOLD = 15.0
 _MIN_EYE_SPAN = 1e-4  # guards against division by a near-zero eye width/height
 
 
+# ==============================================================================
+# LANDMARK 2D COORDINATE HELPER
+# ==============================================================================
+# Explanation:
+#   Safely extracts normalized (x, y) coordinates for a given landmark index.
+#   Returns None if the landmark index is out of bounds.
 def _landmark_xy(face_result: FaceLandmarkResult, index: int) -> tuple[float, float] | None:
     if index >= len(face_result.landmarks):
         return None
@@ -60,6 +66,18 @@ def _landmark_xy(face_result: FaceLandmarkResult, index: int) -> tuple[float, fl
     return lm.x, lm.y
 
 
+# ==============================================================================
+# EYE IRIS RATIOS COMPUTATION
+# ==============================================================================
+# Explanation:
+#   Calculates where the iris is positioned relative to the eye's physical boundaries:
+#   - horizontal_ratio: iris position between inner corner and outer corner (0.5 = centered)
+#   - vertical_ratio: iris position between top eyelid and bottom eyelid (0.5 = centered)
+# Inputs:
+#   - face_result: landmark output from MediaPipe
+#   - eye: "left" or "right" string selector
+# Returns:
+#   - (horizontal_ratio, vertical_ratio) tuple or None if eye is occluded/unusable
 def _eye_ratios(face_result: FaceLandmarkResult, eye: str) -> tuple[float, float] | None:
     """Return (horizontal_ratio, vertical_ratio) for one eye, or None if unusable."""
     idx = EYE_LANDMARK_INDICES[eye]
@@ -83,16 +101,25 @@ def _eye_ratios(face_result: FaceLandmarkResult, eye: str) -> tuple[float, float
     return horizontal, vertical
 
 
+# ==============================================================================
+# IRIS RATIO CLASSIFIER
+# ==============================================================================
+# Explanation:
+#   Classifies iris center ratios into approximate gaze directions:
+#   SCREEN, UP, DOWN, LEFT, or RIGHT based on deviation thresholds.
 def _classify_from_ratios(horizontal_ratio: float, vertical_ratio: float) -> GazeDirection:
     dx = horizontal_ratio - CENTER_RATIO
     dy = vertical_ratio - CENTER_RATIO
 
+    # Check if iris is within central screen zone
     if abs(dx) < HORIZONTAL_DEVIATION_THRESHOLD and abs(dy) < VERTICAL_DEVIATION_THRESHOLD:
         return GazeDirection.SCREEN
 
+    # Check vertical deviations (UP or DOWN)
     if abs(dy) >= VERTICAL_DEVIATION_THRESHOLD and abs(dy) >= abs(dx):
         return GazeDirection.DOWN if dy > 0 else GazeDirection.UP
 
+    # Check horizontal deviations (LEFT or RIGHT)
     if abs(dx) >= HORIZONTAL_DEVIATION_THRESHOLD:
         # dx > 0 means the combined iris position has shifted toward the
         # subject's left (see the vergence-corrected average below).
@@ -101,6 +128,13 @@ def _classify_from_ratios(horizontal_ratio: float, vertical_ratio: float) -> Gaz
     return GazeDirection.SCREEN
 
 
+# ==============================================================================
+# HEAD-POSE GAZE FALLBACK
+# ==============================================================================
+# Explanation:
+#   Fallback estimator when iris landmarks are occluded, degenerate, or head
+#   rotation is severe (e.g. head turned sideways or looking down at desk).
+#   Uses head yaw and pitch angles to deduce probable gaze direction.
 def _classify_from_head_pose(head_pose: HeadPose | None) -> GazeDirection:
     if head_pose is None:
         return GazeDirection.UNKNOWN
@@ -111,6 +145,19 @@ def _classify_from_head_pose(head_pose: HeadPose | None) -> GazeDirection:
     return GazeDirection.SCREEN
 
 
+# ==============================================================================
+# PRIMARY GAZE ESTIMATION FUNCTION
+# ==============================================================================
+# Explanation:
+#   Combines iris landmark tracking and head pose to produce a GazeEstimate.
+#   - If head angle is extreme, prioritizes head pose to prevent false "SCREEN" labels.
+#   - If iris points are clear, computes conjugate eye ratios (cancels head vergence).
+#   - Falls back to head pose if iris points are unavailable.
+# Inputs:
+#   - face_result: detected landmarks
+#   - head_pose: estimated 3D head pose (yaw/pitch/roll)
+# Returns:
+#   - GazeEstimate object containing direction (SCREEN/UP/DOWN/LEFT/RIGHT/UNKNOWN)
 def compute_gaze(face_result: FaceLandmarkResult, head_pose: HeadPose | None) -> GazeEstimate:
     """Estimate approximate gaze direction for one frame.
 

@@ -25,13 +25,28 @@ logger = logging.getLogger(__name__)
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "calibration_data"
 
 
+# ==============================================================================
+# CALIBRATION CLI RUNNER
+# ==============================================================================
+# Explanation:
+#   Initializes the camera and MediaPipe FaceLandmarker, launches the full-screen
+#   5-point calibration protocol where the candidate looks at dots on screen,
+#   records confirmed landmark/gaze samples, and saves them to a timestamped JSON file.
+# Process Flow:
+#   1. Load MediaPipe FaceLandmarker model.
+#   2. Open camera video stream.
+#   3. Guide candidate through 5 targets (TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT, CENTER).
+#   4. Compute average head pose and gaze metrics for each target.
+#   5. Write results to calibration_data/calibration_<timestamp>.json.
 def main() -> None:
+    # Initialize the facial landmarker
     try:
         landmarker = FaceLandmarker(model_path=DEFAULT_MODEL_PATH)
     except FaceLandmarkerError as exc:
         logger.error(str(exc))
         raise SystemExit(1) from exc
 
+    # Open camera and execute the interactive 5-point calibration sequence
     try:
         with CameraCapture() as camera, landmarker:
             samples = run_calibration(camera, landmarker)
@@ -39,10 +54,12 @@ def main() -> None:
         logger.error("Calibration failed: %s", exc)
         raise SystemExit(1) from exc
 
+    # Save recorded samples to disk for baseline derivation
     output_path = OUTPUT_DIR / f"calibration_{int(time.time())}.json"
     save_calibration_samples(output_path, samples)
     logger.info("Saved %d calibration samples to %s", len(samples), output_path)
 
+    # Log individual sample readings for user feedback
     for sample in samples:
         logger.info(
             "%-14s yaw=%+.1f pitch=%+.1f roll=%+.1f face_center=(%.2f, %.2f)",

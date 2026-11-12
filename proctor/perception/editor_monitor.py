@@ -30,6 +30,17 @@ PASTE_MIN_CHARS = 8
 LARGE_INSERTION_MIN_CHARS = 40
 
 
+# ==============================================================================
+# EDITOR MONITOR CLASS
+# ==============================================================================
+# Explanation:
+#   Classifies code editor interactions into structured Event objects:
+#   - KEYBOARD_TYPING: Normal incremental typing.
+#   - DELETE: Character removals or deletions.
+#   - PASTE: Explicit clipboard paste or character additions >= PASTE_MIN_CHARS.
+#   - LARGE_CODE_INSERTION: Large blocks of text inserted suddenly.
+#   - RUN / COMPILE / SUBMIT: Assessment lifecycle actions.
+#   Maintains candidate privacy: Only counts characters added/removed, never code content.
 class EditorMonitor:
     """Stateless-per-call classifier: pass the editor's old/new content
     (or just the character counts) and get back one structured Event.
@@ -37,6 +48,8 @@ class EditorMonitor:
     cadence) have somewhere to live; today it holds no state.
     """
 
+    # Explanation:
+    #   Initializes character thresholds for paste and large insertion classification.
     def __init__(
         self,
         paste_min_chars: int = PASTE_MIN_CHARS,
@@ -45,6 +58,12 @@ class EditorMonitor:
         self._paste_min_chars = paste_min_chars
         self._large_insertion_min_chars = large_insertion_min_chars
 
+    # Explanation:
+    #   Translates character count deltas into a categorized Event:
+    #   - If only characters removed -> DELETE event.
+    #   - If explicit paste or characters >= 8 -> PASTE event.
+    #   - If characters >= 40 -> LARGE_CODE_INSERTION event.
+    #   - Otherwise -> KEYBOARD_TYPING event.
     def on_text_change(
         self,
         chars_added: int,
@@ -75,11 +94,17 @@ class EditorMonitor:
 
         return Event(timestamp=timestamp, event_type=EventType.KEYBOARD_TYPING, data={"chars_added": chars_added})
 
+    # Explanation:
+    #   Emits a RUN event when the user executes their code.
     def on_run(self, timestamp: float | None = None) -> Event:
         return Event(timestamp=timestamp if timestamp is not None else time.time(), event_type=EventType.RUN)
 
+    # Explanation:
+    #   Emits a COMPILE event when the user initiates compilation.
     def on_compile(self, timestamp: float | None = None) -> Event:
         return Event(timestamp=timestamp if timestamp is not None else time.time(), event_type=EventType.COMPILE)
 
+    # Explanation:
+    #   Emits a SUBMIT event when the candidate submits their final answer.
     def on_submit(self, timestamp: float | None = None) -> Event:
         return Event(timestamp=timestamp if timestamp is not None else time.time(), event_type=EventType.SUBMIT)

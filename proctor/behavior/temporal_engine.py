@@ -65,6 +65,13 @@ CYCLE_REPEAT_COUNT_THRESHOLD = 3
 UNATTENDED_CODE_INSERTION_WINDOW_SECONDS = 2.0
 
 
+# ==============================================================================
+# INTERNAL CYCLE DATA CONTAINER
+# ==============================================================================
+# Explanation:
+#   Tracks a candidate looking away from the screen, returning to the screen,
+#   and subsequently interacting with keyboard/mouse (answering).
+#   Stores timestamps and checks whether keyboard activity occurred during look-away.
 @dataclass
 class _Cycle:
     away_start: float
@@ -77,6 +84,18 @@ class _Cycle:
         return self.away_end - self.away_start
 
 
+# ==============================================================================
+# TEMPORAL BEHAVIOR ENGINE CLASS
+# ==============================================================================
+# Explanation:
+#   The stateful core behavior engine that turns streams of raw perception/editor
+#   events into meaningful behavioral states and reviewer alerts over time.
+#   - Tracks candidate state transitions: NORMAL, LOOKING_AWAY, THINKING,
+#     RETURNING_TO_SCREEN, INTERACTING, POTENTIAL_ANOMALY.
+#   - Distinguishes legitimate thinking pauses (away for >5s) from suspicious
+#     repeated cycles (look away -> return -> immediate answer x3 within 45s).
+#   - Correlates unattended look-aways with sudden code insertions (PASTE / LARGE_CODE_INSERTION).
+#   - Never auto-fails a candidate: Emits explainable ReviewEvent objects for human examiners.
 class TemporalBehaviorEngine:
     """Stateful consumer of the unified Event stream.
 
@@ -86,6 +105,8 @@ class TemporalBehaviorEngine:
     becoming THINKING — still happen even without a new event arriving.
     """
 
+    # Explanation:
+    #   Initializes temporal timing thresholds, state variables, and event buffers.
     def __init__(
         self,
         thinking_threshold_seconds: float = THINKING_THRESHOLD_SECONDS,
@@ -126,6 +147,9 @@ class TemporalBehaviorEngine:
         # or logic above (see behavior/context_notes.py docstring).
         self._current_question: QuestionMetadata | None = None
 
+    # Explanation:
+    #   Processes a chronological sequence of Event objects, applying periodic
+    #   clock ticks and state transitions. Returns list of BehaviorStateChange.
     def process_events(self, events: list[Event]) -> list[BehaviorStateChange]:
         """Replay a batch of (possibly out-of-order) events in timestamp order."""
         changes: list[BehaviorStateChange] = []
@@ -138,6 +162,8 @@ class TemporalBehaviorEngine:
                 changes.append(event_change)
         return changes
 
+    # Explanation:
+    #   Dispatches a single event to the appropriate handler (gaze, activity, editor).
     def process_event(self, event: Event) -> BehaviorStateChange | None:
         if event.event_type == EventType.GAZE_CHANGE:
             return self._handle_gaze_change(event)
@@ -158,6 +184,8 @@ class TemporalBehaviorEngine:
             self.set_current_question(QuestionMetadata(**event.data))
         return None
 
+    # Explanation:
+    #   Attaches current assessment question metadata to newly raised review events.
     def set_current_question(self, question: QuestionMetadata | None) -> None:
         """Tell the engine which question is currently active, so
         ReviewEvents/TimingMetrics produced from here on carry that
@@ -167,6 +195,10 @@ class TemporalBehaviorEngine:
         """
         self._current_question = question
 
+    # Explanation:
+    #   Advances the internal time state. Handles time-based transitions:
+    #   - Relabels LOOKING_AWAY as THINKING once gaze has been away >= 5.0 seconds.
+    #   - Settles RETURNING_TO_SCREEN into NORMAL or INTERACTING after 1.5 seconds.
     def tick(self, now: float) -> BehaviorStateChange | None:
         """Apply purely time-based transitions. Call this before
         processing a new event's timestamp (or once per frame live)."""
@@ -190,20 +222,30 @@ class TemporalBehaviorEngine:
 
         return None
 
+    # Explanation:
+    #   Returns and clears all accumulated ReviewEvent objects.
     def pop_review_events(self) -> list[ReviewEvent]:
         """Return and clear whatever ReviewEvents have accumulated."""
         events, self._review_events = self._review_events, []
         return events
 
+    # Explanation:
+    #   Returns and clears all accumulated TimingMetrics records.
     def pop_timing_metrics(self) -> list[TimingMetrics]:
         """Return and clear whatever TimingMetrics have accumulated."""
         metrics, self._timing_metrics = self._timing_metrics, []
         return metrics
 
+    # Explanation:
+    #   Helper to update the current state and return a BehaviorStateChange object.
     def _transition(self, state: BehaviorState, timestamp: float, reason: str) -> BehaviorStateChange:
         self.current_state = state
         return BehaviorStateChange(timestamp=timestamp, state=state, reason=reason)
 
+    # Explanation:
+    #   Handles gaze direction shift:
+    #   - When returning to SCREEN from LOOKING_AWAY/THINKING -> initializes pending cycle.
+    #   - When leaving SCREEN -> transitions to LOOKING_AWAY.
     def _handle_gaze_change(self, event: Event) -> BehaviorStateChange | None:
         direction = event.data.get("state")
 
@@ -244,6 +286,10 @@ class TemporalBehaviorEngine:
             self._activity_during_current_away = False  # fresh away period starting
         return self._transition(BehaviorState.LOOKING_AWAY, event.timestamp, f"gaze moved {direction}")
 
+    # Explanation:
+    #   Handles keyboard and mouse activity:
+    #   - Checks if an answer occurred immediately following a return to screen.
+    #   - Completes the look-away/return/answer cycle and checks repetition threshold.
     def _handle_activity(self, event: Event) -> BehaviorStateChange | None:
         self._last_activity_time = event.timestamp
 
@@ -263,6 +309,10 @@ class TemporalBehaviorEngine:
             return self._transition(BehaviorState.INTERACTING, event.timestamp, "keyboard/mouse activity")
         return None
 
+    # Explanation:
+    #   Correlates code editor paste/insertion with preceding look-away:
+    #   - If candidate looked away with NO typing, then returned and pasted code within 2s,
+    #     flags LOOK_AWAY_THEN_CODE_INSERTION ReviewEvent and POTENTIAL_ANOMALY state.
     def _handle_code_insertion(self, event: Event) -> BehaviorStateChange | None:
         """Step 14's named correlation: a paste or large code insertion
         landing right after a look-away that had NO keyboard activity
@@ -312,6 +362,8 @@ class TemporalBehaviorEngine:
             return self._transition(BehaviorState.INTERACTING, event.timestamp, "code editor activity")
         return None
 
+    # Explanation:
+    #   Records continuous timing metrics for every completed look-away/return/answer cycle.
     def _record_cycle_timing(self, cycle: _Cycle) -> None:
         """Emit a TimingMetrics entry for every completed look-away/return/
         answer cycle — regardless of whether it happens to be the one
@@ -346,6 +398,10 @@ class TemporalBehaviorEngine:
         )
         self._last_cycle_answered_at = cycle.answered_at
 
+    # Explanation:
+    #   Evaluates completed cycles within the rolling 45-second window:
+    #   - If cycle count reaches threshold (>= 3) -> emits REPEATED_LOOK_AWAY_ANSWER_CYCLE ReviewEvent
+    #     and transitions state to POTENTIAL_ANOMALY for human examination.
     def _complete_cycle(self, cycle: _Cycle) -> BehaviorStateChange | None:
         assert cycle.answered_at is not None
         self._completed_cycles.append(cycle)

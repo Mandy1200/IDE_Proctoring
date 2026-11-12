@@ -21,6 +21,21 @@ import cv2
 import numpy as np
 
 
+# ==============================================================================
+# FORENSIC WATERMARK RENDERER
+# ==============================================================================
+# Explanation:
+#   Draws a semi-transparent dark badge containing session attribution metadata
+#   in the bottom-right corner of the video frame.
+#   - Confirms session confidentiality
+#   - Identifies session ID and candidate ID
+#   - Stamps current local clock time
+#   Provides forensic traceability if exam content or camera feeds are leaked.
+# Inputs:
+#   - frame: image array to modify in-place
+#   - session_id: unique alphanumeric exam session identifier
+#   - candidate_id: student / candidate registration ID
+#   - now: optional Unix timestamp (defaults to current time)
 def render_watermark(
     frame: np.ndarray,
     session_id: str,
@@ -42,10 +57,12 @@ def render_watermark(
     box_w, box_h = 210, 16 + len(lines) * 18
     x0, y0 = max(0, width - box_w - 10), max(0, height - box_h - 10)
 
+    # Render translucent black bounding box
     overlay = frame.copy()
     cv2.rectangle(overlay, (x0, y0), (x0 + box_w, y0 + box_h), (0, 0, 0), -1)
     cv2.addWeighted(overlay, 0.45, frame, 0.55, 0, dst=frame)
 
+    # Render white metadata text
     for i, line in enumerate(lines):
         cv2.putText(
             frame,

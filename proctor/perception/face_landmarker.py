@@ -23,13 +23,29 @@ logger = logging.getLogger(__name__)
 DEFAULT_MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "face_landmarker.task"
 
 
+# ==============================================================================
+# LANDMARKER ERROR EXCEPTION
+# ==============================================================================
 class FaceLandmarkerError(RuntimeError):
-    pass
+    """Raised when the MediaPipe face landmarker model cannot be loaded or executed."""
 
 
+# ==============================================================================
+# FACELANDMARKER WRAPPER CLASS
+# ==============================================================================
+# Explanation:
+#   High-level interface over MediaPipe's FaceLandmarker vision task.
+#   Converts raw OpenCV BGR frames to MediaPipe sRGB images, executes landmark
+#   detection in VIDEO mode, and maps output keypoints into typed Landmark3D
+#   and FaceLandmarkResult objects. Also tracks face count (for multi-person alerts).
 class FaceLandmarker:
     """Runs MediaPipe's Face Landmarker on individual frames."""
 
+    # Explanation:
+    #   Loads the face landmarker model bundle and configures confidence thresholds.
+    # Inputs:
+    #   - model_path: path to the .task model file (default face_landmarker.task)
+    #   - num_faces: maximum faces to track (1 for standard, 2 for multi-face alert checks)
     def __init__(self, model_path: Path | str = DEFAULT_MODEL_PATH, num_faces: int = 1) -> None:
         model_path = Path(model_path)
         if not model_path.exists():
@@ -49,21 +65,31 @@ class FaceLandmarker:
         self._landmarker = mp_vision.FaceLandmarker.create_from_options(options)
         self._start_time = time.monotonic()
 
+    # Explanation:
+    #   Processes a single OpenCV BGR video frame and extracts 478 3D landmarks.
+    # Inputs:
+    #   - frame_bgr: NumPy array (H x W x 3) BGR image
+    # Returns:
+    #   - FaceLandmarkResult object with detected flag, 3D landmarks, and face count
     def process(self, frame_bgr: np.ndarray) -> FaceLandmarkResult:
         """Run detection on a single BGR frame (as returned by OpenCV)."""
         height, width = frame_bgr.shape[:2]
+        # Convert OpenCV BGR to MediaPipe RGB
         rgb = frame_bgr[:, :, ::-1]
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb))
         timestamp_ms = int((time.monotonic() - self._start_time) * 1000)
 
+        # Execute MediaPipe video frame inference
         result = self._landmarker.detect_for_video(mp_image, timestamp_ms)
         now = time.time()
 
+        # Handle case where no face is visible
         if not result.face_landmarks:
             return FaceLandmarkResult(
                 detected=False, timestamp=now, image_width=width, image_height=height, face_count=0
             )
 
+        # Extract 3D normalized coordinates (x, y, z) for the primary face
         landmarks = [
             Landmark3D(x=lm.x, y=lm.y, z=lm.z) for lm in result.face_landmarks[0]
         ]
@@ -76,11 +102,15 @@ class FaceLandmarker:
             face_count=len(result.face_landmarks),
         )
 
+    # Explanation:
+    #   Closes the underlying MediaPipe landmarker instance.
     def close(self) -> None:
         self._landmarker.close()
 
+    # Context manager entry
     def __enter__(self) -> "FaceLandmarker":
         return self
 
+    # Context manager exit
     def __exit__(self, *exc_info: object) -> None:
         self.close()

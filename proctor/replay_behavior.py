@@ -22,6 +22,13 @@ logging.basicConfig(level=logging.INFO, format="%(message)s")
 logger = logging.getLogger(__name__)
 
 
+# ==============================================================================
+# SUMMARY STATISTICS HELPER
+# ==============================================================================
+# Explanation:
+#   Computes count, mean, min, and max for a list of floating-point timing
+#   measurements (such as keyboard idle durations or mouse intervals) and
+#   logs the formatted summary line.
 def _summarize(label: str, values: list[float]) -> None:
     if not values:
         logger.info("%-24s (none)", label)
@@ -36,6 +43,14 @@ def _summarize(label: str, values: list[float]) -> None:
     )
 
 
+# ==============================================================================
+# BEHAVIOR REPLAY CLI RUNNER
+# ==============================================================================
+# Explanation:
+#   Loads an existing session's recorded event JSON file, feeds it step-by-step
+#   through the TemporalBehaviorEngine, and reconstructs the candidate's state
+#   timeline (NORMAL, LOOKING_AWAY, THINKING, etc.), timing metrics, and any
+#   raised ReviewEvent patterns.
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("events_path", type=Path)
@@ -55,9 +70,11 @@ def main() -> None:
     parser.add_argument("--question-id", type=int, default=1)
     args = parser.parse_args()
 
+    # Load recorded event stream from JSON
     events = load_events(args.events_path)
     logger.info("Loaded %d events from %s", len(events), args.events_path)
 
+    # Initialize temporal engine and attach optional question context
     engine = TemporalBehaviorEngine()
     if args.question_category is not None:
         if args.question_difficulty is None:
@@ -71,12 +88,15 @@ def main() -> None:
         engine.set_current_question(question)
         logger.info("Simulating active question: %s", question.model_dump())
 
+    # Feed events through state machine
     changes = engine.process_events(events)
 
+    # Log state transitions
     logger.info("\n-- State timeline --")
     for change in changes:
         logger.info("t=%.2f  %-20s %s", change.timestamp, change.state.value, change.reason)
 
+    # Log timing measurements
     timing_metrics = engine.pop_timing_metrics()
     logger.info("\n-- Timing metrics (%d) --", len(timing_metrics))
     for metric in timing_metrics:
@@ -91,6 +111,7 @@ def main() -> None:
         present = {k: v for k, v in fields.items() if v is not None}
         logger.info("t=%.2f  %-24s %s", metric.timestamp, metric.kind, present)
 
+    # Log flagged review events
     review_events = engine.pop_review_events()
     logger.info("\n-- Review events (%d) --", len(review_events))
     for review in review_events:
@@ -104,6 +125,7 @@ def main() -> None:
             review.details,
         )
 
+    # Output session-wide summary
     logger.info("\n-- Session-wide timing summary --")
     _summarize("mouse intervals", mouse_interaction_intervals(events))
     _summarize("keyboard idle periods", keyboard_idle_durations(events))

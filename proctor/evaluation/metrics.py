@@ -15,6 +15,16 @@ from collections import Counter
 from dataclasses import dataclass
 
 
+# ==============================================================================
+# BINARY CONFUSION MATRIX CONTAINER
+# ==============================================================================
+# Explanation:
+#   Tracks true positive (TP), false positive (FP), true negative (TN),
+#   and false negative (FN) counts for binary classification tasks (e.g. impostor detection).
+#   Computes standard evaluation properties:
+#   - precision: TP / (TP + FP)
+#   - recall: TP / (TP + FN)
+#   - accuracy: (TP + TN) / Total
 @dataclass
 class BinaryConfusion:
     """Accumulates a binary predicted-vs-actual confusion count."""
@@ -24,6 +34,8 @@ class BinaryConfusion:
     true_negative: int = 0
     false_negative: int = 0
 
+    # Explanation:
+    #   Updates confusion counters for a single trial pair.
     def add(self, predicted_positive: bool, actual_positive: bool) -> None:
         if predicted_positive and actual_positive:
             self.true_positive += 1
@@ -54,6 +66,16 @@ class BinaryConfusion:
         return self.true_positive + self.false_positive + self.true_negative + self.false_negative
 
 
+# ==============================================================================
+# MULTICLASS CONFUSION MATRIX BUILDER
+# ==============================================================================
+# Explanation:
+#   Aggregates expected vs predicted label pairs into a 2D contingency mapping.
+#   Used for evaluating multi-bucket gaze directions (SCREEN, UP, DOWN, LEFT, RIGHT).
+# Inputs:
+#   - pairs: list of (expected_label, predicted_label) tuples
+# Returns:
+#   - dict mapping expected labels to Counter of predicted labels
 def multiclass_confusion_matrix(pairs: list[tuple[str, str]]) -> dict[str, Counter]:
     """pairs: list of (expected_label, predicted_label).
 
@@ -65,6 +87,11 @@ def multiclass_confusion_matrix(pairs: list[tuple[str, str]]) -> dict[str, Count
     return matrix
 
 
+# ==============================================================================
+# PER-CLASS ACCURACY METRIC
+# ==============================================================================
+# Explanation:
+#   Computes accuracy for each class individually from a multiclass confusion matrix.
 def per_class_accuracy(matrix: dict[str, Counter]) -> dict[str, float]:
     result = {}
     for expected, predictions in matrix.items():
@@ -74,6 +101,11 @@ def per_class_accuracy(matrix: dict[str, Counter]) -> dict[str, float]:
     return result
 
 
+# ==============================================================================
+# OVERALL ACCURACY METRIC
+# ==============================================================================
+# Explanation:
+#   Computes the global accuracy across all classes: total correct / total trials.
 def overall_accuracy(matrix: dict[str, Counter]) -> float:
     total = 0
     correct = 0

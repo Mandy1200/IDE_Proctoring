@@ -43,6 +43,12 @@ class BaselineActivityError(RuntimeError):
     pass
 
 
+# ==============================================================================
+# FACE DETECTION STATE CHANGE EVENT BUILDER
+# ==============================================================================
+# Explanation:
+#   Emits a FACE_DETECTED or FACE_LOST event ONLY when the face visibility status
+#   toggles (e.g. candidate leaves frame or returns). Avoids duplicate events on every frame.
 def face_state_event(previous: bool | None, detected: bool, timestamp: float) -> Event | None:
     """Return a FACE_DETECTED/FACE_LOST event only on a state change."""
     if previous is not None and detected == previous:
@@ -53,6 +59,12 @@ def face_state_event(previous: bool | None, detected: bool, timestamp: float) ->
     )
 
 
+# ==============================================================================
+# GAZE DIRECTION CHANGE EVENT BUILDER
+# ==============================================================================
+# Explanation:
+#   Emits a GAZE_CHANGE event with the new direction payload ONLY when the candidate's
+#   gaze shifts from one direction bucket to another (e.g. SCREEN -> DOWN).
 def gaze_change_event(
     previous: GazeDirection | None, direction: GazeDirection, timestamp: float
 ) -> Event | None:
@@ -62,6 +74,12 @@ def gaze_change_event(
     return Event(timestamp=timestamp, event_type=EventType.GAZE_CHANGE, data={"state": direction.value})
 
 
+# ==============================================================================
+# PERIODIC HEAD POSE EVENT BUILDER
+# ==============================================================================
+# Explanation:
+#   Emits a periodic HEAD_POSE snapshot event containing yaw, pitch, roll.
+#   Throttled to sample_interval_seconds (default 0.5s) to avoid log spam.
 def head_pose_sample_event(
     last_sample_time: float, now: float, pose, sample_interval_seconds: float
 ) -> Event | None:
@@ -75,6 +93,11 @@ def head_pose_sample_event(
     )
 
 
+# ==============================================================================
+# BASELINE ACTIVITY ON-SCREEN INSTRUCTIONS
+# ==============================================================================
+# Explanation:
+#   Renders instructions and remaining countdown timer in the preview window.
 def _draw_overlay(frame, remaining_seconds: float) -> None:
     for i, line in enumerate(INSTRUCTIONS):
         cv2.putText(frame, line, (12, 30 + i * 28), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
@@ -90,6 +113,16 @@ def _draw_overlay(frame, remaining_seconds: float) -> None:
     )
 
 
+# ==============================================================================
+# NATURAL INTERACTION BASELINE RUNNER
+# ==============================================================================
+# Explanation:
+#   Coordinates the ~25-second natural interaction baseline:
+#   1. Emits BASELINE_ACTIVITY_STARTED.
+#   2. Concurrently captures webcam frames, head pose, and gaze.
+#   3. Buffers keyboard and mouse activity from background monitors.
+#   4. Emits BASELINE_ACTIVITY_ENDED on timer completion.
+#   5. Returns chronologically sorted unified Event stream.
 def run_baseline_activity(
     camera: CameraCapture,
     landmarker: FaceLandmarker,

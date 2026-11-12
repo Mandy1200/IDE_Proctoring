@@ -43,6 +43,15 @@ class IdentityAccuracyError(RuntimeError):
     pass
 
 
+# ==============================================================================
+# INTERACTIVE IDENTITY LABELING SESSION
+# ==============================================================================
+# Explanation:
+#   Presents a live webcam feed displaying real-time identity checking results.
+#   A human tester provides ground-truth labels by keyboard:
+#   - Press 'g': Confirms genuine enrolled candidate is in frame.
+#   - Press 'i': Confirms an impostor / second person is in frame.
+#   Records paired ground truth vs model prediction for empirical accuracy scoring.
 def run_identity_labeling_session(
     camera: CameraCapture, landmarker: FaceLandmarker, embedder: FaceEmbedder, enrollment: IdentityEnrollment
 ) -> list[dict]:
@@ -112,17 +121,31 @@ def run_identity_labeling_session(
     return trials
 
 
+# ==============================================================================
+# DATASET LOADING AND SAVING
+# ==============================================================================
+# Explanation:
+#   Loads historical trial dictionaries from JSON file, returning empty list if missing.
 def load_dataset(path: Path) -> list[dict]:
     if not path.exists():
         return []
     return json.loads(path.read_text())
 
 
+# Explanation:
+#   Persists the list of trial dictionaries to a formatted JSON file.
 def save_dataset(path: Path, trials: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(trials, indent=2))
 
 
+# ==============================================================================
+# CONFUSION MATRIX ACCUMULATOR
+# ==============================================================================
+# Explanation:
+#   Converts labeled trials into a BinaryConfusion object:
+#   - Positive class: Impostor (predicted_mismatch=True, ground_truth_is_impostor=True).
+#   - Negative class: Genuine (predicted_mismatch=False, ground_truth_is_impostor=False).
 def compute_confusion(trials: list[dict]) -> BinaryConfusion:
     """predicted_mismatch is treated as "predicted impostor" (positive)."""
     confusion = BinaryConfusion()

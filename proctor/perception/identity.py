@@ -35,12 +35,31 @@ class IdentityError(ValueError):
     pass
 
 
+# ==============================================================================
+# L2 EMBEDDING DISTANCE CALCULATION
+# ==============================================================================
+# Explanation:
+#   Computes the Euclidean (L2) distance between two 512-dimensional face vectors.
+#   For unit-normalized vectors, Euclidean distance directly corresponds to cosine distance.
+#   - 0.0: Identical face.
+#   - < 0.8: Same person under different lighting or angles.
+#   - >= 0.8: Suspected different person (impostor).
+# Inputs:
+#   - a, b: FaceSignature instances
+# Returns:
+#   - Float Euclidean distance
 def _signature_distance(a: FaceSignature, b: FaceSignature) -> float:
     if len(a.embedding) != len(b.embedding):
         raise IdentityError("Embeddings have mismatched dimensionality; re-enroll.")
     return sum((x - y) ** 2 for x, y in zip(a.embedding, b.embedding)) ** 0.5
 
 
+# ==============================================================================
+# IDENTITY ENROLLMENT CONTAINER BUILDER
+# ==============================================================================
+# Explanation:
+#   Validates that the mandatory CENTER reference pose is present and packages
+#   all pose embeddings into a timestamped IdentityEnrollment object.
 def build_enrollment(samples: dict[EnrollmentPose, FaceSignature]) -> IdentityEnrollment:
     """Package captured per-pose signatures into an IdentityEnrollment."""
     if EnrollmentPose.CENTER not in samples:
@@ -51,6 +70,22 @@ def build_enrollment(samples: dict[EnrollmentPose, FaceSignature]) -> IdentityEn
     )
 
 
+# ==============================================================================
+# REAL-TIME IDENTITY VERIFICATION CHECK
+# ==============================================================================
+# Explanation:
+#   Compares live frame face embedding against the enrolled reference signature:
+#   - If 0 faces detected -> reports "no face detected".
+#   - If > 1 faces detected -> flags identity_mismatch_suspected=True ("multiple faces").
+#   - If 1 face detected -> computes Euclidean distance against enrolled CENTER pose.
+#   - If distance >= threshold -> flags identity_mismatch_suspected=True.
+# Inputs:
+#   - enrollment: IdentityEnrollment ground-truth profile
+#   - faces_detected: number of faces found in frame
+#   - live_signature: 512-D embedding of the face in the current frame
+#   - mismatch_threshold: distance cut-off (default 0.8)
+# Returns:
+#   - IdentityCheckResult object with mismatch flag, distance, and explanation
 def check_identity(
     enrollment: IdentityEnrollment,
     faces_detected: int,

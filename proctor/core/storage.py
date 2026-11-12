@@ -13,12 +13,21 @@ from pydantic import TypeAdapter
 
 from proctor.core.models import CalibrationSample, CandidateBaseline, Event, IdentityEnrollment
 
+# TypeAdapter singletons for performant Pydantic JSON validation/serialization
 _CALIBRATION_SAMPLE_LIST = TypeAdapter(list[CalibrationSample])
 _CANDIDATE_BASELINE = TypeAdapter(CandidateBaseline)
 _EVENT_LIST = TypeAdapter(list[Event])
 _IDENTITY_ENROLLMENT = TypeAdapter(IdentityEnrollment)
 
 
+# ==============================================================================
+# CALIBRATION SAMPLE PERSISTENCE
+# ==============================================================================
+# Explanation:
+#   Serializes a list of CalibrationSample objects into a pretty-printed JSON file.
+# Inputs:
+#   - path: target file path
+#   - samples: list of recorded CalibrationSample objects
 def save_calibration_samples(path: Path | str, samples: list[CalibrationSample]) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -26,12 +35,26 @@ def save_calibration_samples(path: Path | str, samples: list[CalibrationSample])
     path.write_bytes(payload)
 
 
+# Explanation:
+#   Loads and validates a list of CalibrationSample objects from a JSON file.
+# Inputs:
+#   - path: path to JSON file
+# Returns:
+#   - list of validated CalibrationSample instances
 def load_calibration_samples(path: Path | str) -> list[CalibrationSample]:
     path = Path(path)
     data = json.loads(path.read_text())
     return _CALIBRATION_SAMPLE_LIST.validate_python(data)
 
 
+# ==============================================================================
+# CANDIDATE BASELINE PERSISTENCE
+# ==============================================================================
+# Explanation:
+#   Serializes a CandidateBaseline object (signal envelopes) into a JSON file.
+# Inputs:
+#   - path: target file path
+#   - baseline: CandidateBaseline instance
 def save_candidate_baseline(path: Path | str, baseline: CandidateBaseline) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -39,12 +62,26 @@ def save_candidate_baseline(path: Path | str, baseline: CandidateBaseline) -> No
     path.write_bytes(payload)
 
 
+# Explanation:
+#   Loads and validates a CandidateBaseline object from a JSON file.
+# Inputs:
+#   - path: path to JSON file
+# Returns:
+#   - validated CandidateBaseline instance
 def load_candidate_baseline(path: Path | str) -> CandidateBaseline:
     path = Path(path)
     data = json.loads(path.read_text())
     return _CANDIDATE_BASELINE.validate_python(data)
 
 
+# ==============================================================================
+# EVENT STREAM PERSISTENCE
+# ==============================================================================
+# Explanation:
+#   Serializes an ordered list of session Event objects into a JSON file.
+# Inputs:
+#   - path: target file path
+#   - events: list of Event objects
 def save_events(path: Path | str, events: list[Event]) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -52,12 +89,26 @@ def save_events(path: Path | str, events: list[Event]) -> None:
     path.write_bytes(payload)
 
 
+# Explanation:
+#   Loads and validates a list of Event objects from a JSON file.
+# Inputs:
+#   - path: path to JSON file
+# Returns:
+#   - list of validated Event instances
 def load_events(path: Path | str) -> list[Event]:
     path = Path(path)
     data = json.loads(path.read_text())
     return _EVENT_LIST.validate_python(data)
 
 
+# ==============================================================================
+# IDENTITY ENROLLMENT PERSISTENCE
+# ==============================================================================
+# Explanation:
+#   Serializes an IdentityEnrollment object containing multi-pose face embeddings.
+# Inputs:
+#   - path: target file path
+#   - enrollment: IdentityEnrollment instance
 def save_identity_enrollment(path: Path | str, enrollment: IdentityEnrollment) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -65,6 +116,12 @@ def save_identity_enrollment(path: Path | str, enrollment: IdentityEnrollment) -
     path.write_bytes(payload)
 
 
+# Explanation:
+#   Loads and validates an IdentityEnrollment object from a JSON file.
+# Inputs:
+#   - path: path to JSON file
+# Returns:
+#   - validated IdentityEnrollment instance
 def load_identity_enrollment(path: Path | str) -> IdentityEnrollment:
     path = Path(path)
     data = json.loads(path.read_text())

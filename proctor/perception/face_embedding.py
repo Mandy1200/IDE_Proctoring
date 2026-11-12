@@ -34,6 +34,13 @@ EMBEDDING_INPUT_SIZE = 160
 CROP_MARGIN_RATIO = 0.25  # expand the landmark bounding box outward by this fraction on each side
 
 
+# ==============================================================================
+# FACENET EMBEDDER CLASS
+# ==============================================================================
+# Explanation:
+#   Loads InceptionResnetV1 pretrained on VGGFace2 in evaluation mode.
+#   Extracts 512-dimensional L2-normalized biometric embeddings from facial crops.
+#   Used as ground-truth reference signatures for verifying candidate identity.
 class FaceEmbedder:
     """Loads the pretrained FaceNet model once and embeds face crops.
 
@@ -42,9 +49,14 @@ class FaceEmbedder:
     call.
     """
 
+    # Explanation:
+    #   Initializes pretrained FaceNet model.
     def __init__(self) -> None:
         self._model = InceptionResnetV1(pretrained="vggface2").eval()
 
+    # Explanation:
+    #   Crops the face region from a video frame using MediaPipe landmarks and
+    #   passes it to embed_crop. Returns FaceSignature or None if crop fails.
     def embed(self, frame_bgr: np.ndarray, face_result: FaceLandmarkResult) -> FaceSignature | None:
         """Crop the face out of `frame_bgr` using `face_result`'s
         landmark bounding box and return its embedding, or None if
@@ -55,6 +67,9 @@ class FaceEmbedder:
             return None
         return self.embed_crop(crop)
 
+    # Explanation:
+    #   Preprocesses a cropped face BGR image, performs forward neural network
+    #   inference, and returns L2-normalized 512-D float list.
     def embed_crop(self, face_crop_bgr: np.ndarray) -> FaceSignature:
         """Embed an already-cropped BGR face image directly."""
         tensor = _preprocess(face_crop_bgr)
@@ -64,6 +79,13 @@ class FaceEmbedder:
         return FaceSignature(embedding=normalized.tolist())
 
 
+# ==============================================================================
+# FACE BOUNDING BOX CROPPER
+# ==============================================================================
+# Explanation:
+#   Extracts an expanded sub-image centered on the face from the main frame.
+#   Expands the MediaPipe landmark bounding box outward by CROP_MARGIN_RATIO (25%)
+#   to include chin and forehead context needed by FaceNet.
 def _crop_face(frame_bgr: np.ndarray, face_result: FaceLandmarkResult) -> np.ndarray | None:
     if not face_result.detected or not face_result.landmarks:
         return None
@@ -95,6 +117,16 @@ def _crop_face(frame_bgr: np.ndarray, face_result: FaceLandmarkResult) -> np.nda
     return frame_bgr[y0:y1, x0:x1]
 
 
+# ==============================================================================
+# INPUT TENSOR PREPROCESSOR
+# ==============================================================================
+# Explanation:
+#   Prepares an OpenCV BGR face crop for FaceNet:
+#   - Resizes to standard 160x160 pixels.
+#   - Converts BGR to RGB color space.
+#   - Normalizes pixel values to [-1.0, 1.0] range: (pixel - 127.5) / 128.0.
+#   - Rearranges dimensions from (H, W, C) to PyTorch (C, H, W).
+#   - Returns a batch tensor of shape (1, 3, 160, 160).
 def _preprocess(face_crop_bgr: np.ndarray) -> torch.Tensor:
     import cv2
 

@@ -49,6 +49,17 @@ class EnrollmentError(RuntimeError):
     pass
 
 
+# ==============================================================================
+# EMBEDDING SIGNATURE AVERAGER
+# ==============================================================================
+# Explanation:
+#   Computes the elementwise mean across multiple 512-D FaceNet embeddings
+#   captured during the 0.6s pose window and renormalizes the result to unit length.
+#   Ensures the reference signature is robust against single-frame micro-expressions.
+# Inputs:
+#   - signatures: list of FaceSignature objects captured during pose window
+# Returns:
+#   - Single averaged and L2-normalized FaceSignature
 def _average_signature(signatures: list[FaceSignature]) -> FaceSignature:
     """Elementwise mean of the embeddings, re-normalized to unit length
     (embeddings from FaceEmbedder are always L2-normalized; averaging
@@ -60,6 +71,12 @@ def _average_signature(signatures: list[FaceSignature]) -> FaceSignature:
     return FaceSignature(embedding=normalized.tolist())
 
 
+# ==============================================================================
+# ENROLLMENT HUD OVERLAY
+# ==============================================================================
+# Explanation:
+#   Renders pose guidance text (e.g. "turn your head LEFT"), instructions to
+#   press SPACE, and an animated green capture progress bar on the video frame.
 def _draw_overlay(frame, pose: EnrollmentPose, capturing: bool, progress: float, pose_index: int, total: int) -> None:
     color = (0, 200, 0) if capturing else (255, 255, 255)
     cv2.putText(
@@ -88,6 +105,13 @@ def _draw_overlay(frame, pose: EnrollmentPose, capturing: bool, progress: float,
         )
 
 
+# ==============================================================================
+# SINGLE POSE CAPTURE LOOP
+# ==============================================================================
+# Explanation:
+#   Displays the video feed until the candidate presses SPACE.
+#   Once triggered, buffers face embeddings for 0.6 seconds, averages them,
+#   and returns the resulting FaceSignature for that pose.
 def _capture_pose(
     camera: CameraCapture, landmarker: FaceLandmarker, embedder: FaceEmbedder, pose: EnrollmentPose, index: int
 ) -> FaceSignature:
@@ -129,6 +153,13 @@ def _capture_pose(
             capture_started_at = None
 
 
+# ==============================================================================
+# FULL MULTI-POSE ENROLLMENT ORCHESTRATOR
+# ==============================================================================
+# Explanation:
+#   Orchestrates the candidate enrollment sequence:
+#   CENTER -> LEFT -> RIGHT -> UP -> DOWN -> CENTER.
+#   Returns dictionary mapping each pose to its averaged FaceSignature embedding.
 def run_enrollment(
     camera: CameraCapture, landmarker: FaceLandmarker, embedder: FaceEmbedder
 ) -> dict[EnrollmentPose, FaceSignature]:

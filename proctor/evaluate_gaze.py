@@ -32,18 +32,30 @@ logger = logging.getLogger(__name__)
 OUTPUT_DIR = Path(__file__).resolve().parent.parent / "evaluation_data"
 
 
+# ==============================================================================
+# GAZE ACCURACY EVALUATION CLI RUNNER
+# ==============================================================================
+# Explanation:
+#   Conducts an empirical test of the gaze classifier and head-pose stability.
+#   Presents 5 target locations (CENTER, TOP, BOTTOM, LEFT, RIGHT) in randomized
+#   order N times. Compares the predicted gaze direction with the known ground-truth
+#   target to produce a multi-class confusion matrix, per-direction accuracy,
+#   and head-pose repeatability metrics (standard deviation).
 def main() -> None:
+    # Parse CLI flags (repetitions per target, optional random seed)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repetitions", type=int, default=DEFAULT_REPETITIONS)
     parser.add_argument("--seed", type=int, default=None)
     args = parser.parse_args()
 
+    # Initialize FaceLandmarker
     try:
         landmarker = FaceLandmarker(model_path=DEFAULT_MODEL_PATH)
     except FaceLandmarkerError as exc:
         logger.error(str(exc))
         raise SystemExit(1) from exc
 
+    # Run the interactive screen-based gaze target trial sequence
     try:
         with CameraCapture() as camera, landmarker:
             trials = run_gaze_accuracy_test(camera, landmarker, repetitions=args.repetitions, seed=args.seed)
@@ -51,14 +63,17 @@ def main() -> None:
         logger.error("Gaze accuracy test failed: %s", exc)
         raise SystemExit(1) from exc
 
+    # Build multiclass confusion matrix (expected vs predicted direction)
     pairs = [(t.expected_direction.value, t.predicted_direction.value) for t in trials]
     matrix = multiclass_confusion_matrix(pairs)
 
+    # Log per-class and overall classification accuracy
     logger.info("\n-- Gaze classifier accuracy (%d trials) --", len(trials))
     for expected, accuracy in per_class_accuracy(matrix).items():
         logger.info("%-8s accuracy=%.0f%%  confused_with=%s", expected, accuracy * 100, dict(matrix[expected]))
     logger.info("OVERALL accuracy=%.0f%%", overall_accuracy(matrix) * 100)
 
+    # Log head pose repeatability metrics (yaw/pitch/roll std dev)
     logger.info("\n-- Head pose repeatability (std dev across repeats, NOT absolute accuracy) --")
     for label, stats in repeatability_report(trials).items():
         logger.info(
@@ -69,6 +84,7 @@ def main() -> None:
             stats["roll_std"],
         )
 
+    # Export full trial details to evaluation_data/gaze_accuracy_<timestamp>.json
     output_path = OUTPUT_DIR / f"gaze_accuracy_{int(time.time())}.json"
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(

@@ -38,12 +38,40 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 logger = logging.getLogger(__name__)
 
 
+# ==============================================================================
+# RANGE TAG HELPER
+# ==============================================================================
+# Explanation:
+#   Checks if a live numerical signal (e.g. current yaw angle) falls inside
+#   the candidate's personal calibrated range. Returns "(in range)" or "(OUT OF RANGE)"
+#   for visual debugging HUD.
+# Inputs:
+#   - baseline_range: FeatureRange object containing calibrated min/max limits
+#   - value: current measured float value (or None if unavailable)
+# Returns:
+#   - Formatted string status
 def _range_tag(baseline_range, value: float | None) -> str:
     if baseline_range is None or value is None:
         return ""
     return "(in range)" if baseline_range.contains(value) else "(OUT OF RANGE)"
 
 
+# ==============================================================================
+# HEADS-UP DISPLAY (HUD) OVERLAY
+# ==============================================================================
+# Explanation:
+#   Renders live computer vision telemetry directly onto the video frame:
+#   - Face detection status (DETECTED / NOT DETECTED)
+#   - Real-time frame rate (FPS)
+#   - Head pose (Yaw, Pitch, Roll) with baseline range indicators
+#   - Gaze direction bucket (SCREEN, UP, DOWN, LEFT, RIGHT)
+#   - Face bounding box center coordinates
+#   - Identity verification status and face count
+# Inputs:
+#   - frame: OpenCV video frame image (numpy array)
+#   - detected: boolean whether a face is in view
+#   - fps: smoothed frames per second
+#   - pose, gaze, face_position, baseline, identity_result: live estimation objects
 def _draw_overlay(frame, detected: bool, fps: float, pose, gaze, face_position, baseline: CandidateBaseline | None, identity_result) -> None:
     lines = [
         f"FACE: {'DETECTED' if detected else 'NOT DETECTED'}",
@@ -64,13 +92,22 @@ def _draw_overlay(frame, detected: bool, fps: float, pose, gaze, face_position, 
         flag = "MISMATCH SUSPECTED" if identity_result.identity_mismatch_suspected else "ok"
         lines.append(f"IDENTITY: faces={identity_result.faces_detected} {flag}")
 
+    # Draw text lines on the video frame
     for i, line in enumerate(lines):
         y = 30 + i * 28
         color = (0, 200, 0) if detected else (0, 0, 255)
         cv2.putText(frame, line, (12, y), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
 
 
+# ==============================================================================
+# MAIN LIVE PERCEPTION CLI
+# ==============================================================================
+# Explanation:
+#   Streams live webcam video, extracts 3D face mesh landmarks, estimates head
+#   pose, classifies eye gaze, verifies identity against reference enrollment,
+#   draws a debug HUD, and overlays traceability watermarks in real-time.
 def main() -> None:
+    # Parse CLI flags (optional baseline, enrollment, session ID, candidate ID)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", type=Path, default=None, help="Path to a saved CandidateBaseline JSON file")
     parser.add_argument("--session-id", default=None, help="Show a Step 15 traceability watermark with this session id")
@@ -80,16 +117,19 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    # Load baseline profile if provided
     baseline: CandidateBaseline | None = None
     if args.baseline is not None:
         baseline = load_candidate_baseline(args.baseline)
         logger.info("Loaded baseline from %s (%d calibration samples)", args.baseline, baseline.sample_count)
 
+    # Load biometric identity enrollment profile if provided
     enrollment: IdentityEnrollment | None = None
     if args.enrollment is not None:
         enrollment = load_identity_enrollment(args.enrollment)
         logger.info("Loaded identity enrollment from %s", args.enrollment)
 
+    # Initialize FaceLandmarker (detect up to 2 faces when identity checking is active)
     try:
         # num_faces=2 so a second face in frame is actually detected
         # rather than silently discarded (see FaceLandmarker docstring);
@@ -104,6 +144,7 @@ def main() -> None:
     fps = 0.0
     last_time = time.monotonic()
 
+    # Open video capture loop
     try:
         with CameraCapture() as camera, landmarker:
             while True:
@@ -113,26 +154,32 @@ def main() -> None:
                     logger.error("Camera read failed: %s", exc)
                     break
 
+                # Run perception pipeline on current frame
                 face_result = landmarker.process(frame)
                 pose = compute_head_pose(face_result)
                 gaze = compute_gaze(face_result, pose)
                 face_position = compute_face_position(face_result)
+                
+                # Biometric identity verification
                 identity_result = None
                 if enrollment is not None and embedder is not None:
                     live_signature = embedder.embed(frame, face_result) if face_result.face_count == 1 else None
                     identity_result = check_identity(enrollment, face_result.face_count, live_signature)
 
+                # Compute frame rate
                 now = time.monotonic()
                 dt = now - last_time
                 last_time = now
                 if dt > 0:
                     fps = (0.9 * fps) + (0.1 * (1.0 / dt)) if fps else (1.0 / dt)
 
+                # Draw on-screen telemetry and watermark
                 _draw_overlay(frame, face_result.detected, fps, pose, gaze, face_position, baseline, identity_result)
                 if args.session_id is not None:
                     render_watermark(frame, session_id=args.session_id, candidate_id=args.candidate_id)
                 cv2.imshow("Proctoring Engine - Milestone 1", frame)
 
+                # Exit on 'q'
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     break
     except CameraError as exc:

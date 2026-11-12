@@ -47,6 +47,19 @@ class BaselineError(ValueError):
     pass
 
 
+# ==============================================================================
+# FEATURE RANGE BUILDER WITH SAFETY MARGINS
+# ==============================================================================
+# Explanation:
+#   Computes the [min, max] envelope for a single signal feature across calibration samples.
+#   Applies an outward padding margin (percentage of span, plus an absolute floor)
+#   so natural minor posture shifts during the exam aren't flagged as out-of-range.
+# Inputs:
+#   - values: list of float values observed across calibration targets
+#   - feature_name: signal key string (e.g. "yaw", "pitch") to fetch absolute floor
+#   - margin_ratio: proportional expansion padding (default 0.20 / 20%)
+# Returns:
+#   - FeatureRange object with padded min and max boundaries
 def _feature_range(values: list[float], feature_name: str, margin_ratio: float) -> FeatureRange:
     lo, hi = min(values), max(values)
     span = hi - lo
@@ -54,6 +67,21 @@ def _feature_range(values: list[float], feature_name: str, margin_ratio: float) 
     return FeatureRange(min=lo - margin, max=hi + margin)
 
 
+# ==============================================================================
+# CANDIDATE BASELINE ENVELOPE BUILDER
+# ==============================================================================
+# Explanation:
+#   Synthesizes all 5 calibration target samples into a personalized CandidateBaseline.
+#   Creates individual FeatureRange envelopes for:
+#   - Head pose: yaw, pitch, roll
+#   - Face position: center_x, center_y, width, height
+#   - Gaze ratios: horizontal and vertical iris ratios
+#   This custom envelope adapts to the candidate's specific desk, camera height, and posture.
+# Inputs:
+#   - samples: list of 5 CalibrationSample objects
+#   - margin_ratio: fractional margin buffer (default 0.20)
+# Returns:
+#   - CandidateBaseline instance ready for real-time comparison
 def build_candidate_baseline(
     samples: list[CalibrationSample], margin_ratio: float = DEFAULT_MARGIN_RATIO
 ) -> CandidateBaseline:

@@ -52,6 +52,18 @@ class HeadPoseError(RuntimeError):
     pass
 
 
+# ==============================================================================
+# INTRINSIC CAMERA MATRIX BUILDER
+# ==============================================================================
+# Explanation:
+#   Constructs a pinhole camera intrinsic matrix using image dimensions.
+#   Assumes focal length approximately equals image width and the optical
+#   center is at the image midpoint (W/2, H/2).
+# Inputs:
+#   - image_width: width in pixels
+#   - image_height: height in pixels
+# Returns:
+#   - 3x3 float64 camera matrix
 def _camera_matrix(image_width: int, image_height: int) -> np.ndarray:
     focal_length = image_width
     center = (image_width / 2, image_height / 2)
@@ -65,6 +77,18 @@ def _camera_matrix(image_width: int, image_height: int) -> np.ndarray:
     )
 
 
+# ==============================================================================
+# ROTATION MATRIX TO EULER ANGLES DECOMPOSITION
+# ==============================================================================
+# Explanation:
+#   Decomposes a 3x3 rotation matrix into Tait-Bryan Euler angles in degrees:
+#   - Yaw (turning head left / right)
+#   - Pitch (tilting head up / down)
+#   - Roll (tilting head sideways shoulder-to-shoulder)
+# Inputs:
+#   - rotation_matrix: 3x3 rotation matrix from cv2.Rodrigues
+# Returns:
+#   - Tuple of floats: (yaw, pitch, roll) in degrees
 def _rotation_matrix_to_euler_angles(rotation_matrix: np.ndarray) -> tuple[float, float, float]:
     """Return (yaw, pitch, roll) in degrees from a 3x3 rotation matrix."""
     sy = np.sqrt(rotation_matrix[0, 0] ** 2 + rotation_matrix[1, 0] ** 2)
@@ -82,6 +106,18 @@ def _rotation_matrix_to_euler_angles(rotation_matrix: np.ndarray) -> tuple[float
     return np.degrees(yaw), np.degrees(pitch), np.degrees(roll)
 
 
+# ==============================================================================
+# 3D HEAD POSE COMPUTATION FUNCTION
+# ==============================================================================
+# Explanation:
+#   Takes 3D facial landmarks from MediaPipe, extracts the 6 key facial points
+#   (nose tip, chin, eye corners, mouth corners), and solves the Perspective-n-Point
+#   problem (cv2.solvePnP) against the generic 3D face model.
+#   Returns the 3D rotation angles (yaw, pitch, roll) in degrees.
+# Inputs:
+#   - face_result: FaceLandmarkResult from FaceLandmarker
+# Returns:
+#   - HeadPose model with timestamp, yaw, pitch, roll (or None if no face)
 def compute_head_pose(face_result: FaceLandmarkResult) -> HeadPose | None:
     """Compute yaw/pitch/roll from a FaceLandmarkResult.
 
@@ -91,6 +127,7 @@ def compute_head_pose(face_result: FaceLandmarkResult) -> HeadPose | None:
         return None
 
     width, height = face_result.image_width, face_result.image_height
+    # Extract 2D pixel coordinates for the 6 canonical pose points
     try:
         image_points = np.array(
             [
@@ -108,6 +145,7 @@ def compute_head_pose(face_result: FaceLandmarkResult) -> HeadPose | None:
     camera_matrix = _camera_matrix(width, height)
     dist_coeffs = np.zeros((4, 1))
 
+    # Solve PnP iteratively to find rotation and translation vectors
     success, rotation_vector, _translation_vector = cv2.solvePnP(
         _MODEL_POINTS_3D,
         image_points,
@@ -118,6 +156,7 @@ def compute_head_pose(face_result: FaceLandmarkResult) -> HeadPose | None:
     if not success:
         return None
 
+    # Convert rotation vector to 3x3 matrix and compute Euler angles
     rotation_matrix, _ = cv2.Rodrigues(rotation_vector)
     yaw, pitch, roll = _rotation_matrix_to_euler_angles(rotation_matrix)
 

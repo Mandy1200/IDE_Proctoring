@@ -58,6 +58,15 @@ class GazeAccuracyError(RuntimeError):
     pass
 
 
+# ==============================================================================
+# GAZE TRIAL RECORD CONTAINER
+# ==============================================================================
+# Explanation:
+#   Stores results from a single gaze target trial:
+#   - Expected target direction (ground truth from known screen position).
+#   - Predicted gaze direction from iris/head-pose classifier.
+#   - Vote breakdown across captured frames during the hold window.
+#   - Raw yaw/pitch/roll values captured during the trial.
 @dataclass
 class Trial:
     label: str
@@ -88,6 +97,12 @@ def _distance(a: tuple[float, float], b: tuple[float, float]) -> float:
     return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
 
 
+# ==============================================================================
+# SHUFFLED TRIAL PLAN GENERATOR
+# ==============================================================================
+# Explanation:
+#   Generates an unbiased evaluation sequence: repeats the 5 screen targets
+#   N times, shuffling the order within each repetition block.
 def build_trial_plan(repetitions: int = DEFAULT_REPETITIONS, seed: int | None = None) -> list[tuple[str, GazeDirection, float, float]]:
     """Repeat the 5 targets `repetitions` times, shuffled within each
     repetition so results aren't biased by a fixed visit order."""
@@ -100,6 +115,13 @@ def build_trial_plan(repetitions: int = DEFAULT_REPETITIONS, seed: int | None = 
     return plan
 
 
+# ==============================================================================
+# SINGLE GAZE TRIAL CAPTURE
+# ==============================================================================
+# Explanation:
+#   Displays one target on screen, waits for the candidate to click-and-hold it
+#   for 0.6 seconds while looking at it, buffers predicted gaze directions,
+#   and takes the majority vote as the trial's prediction.
 def _capture_trial(
     camera: CameraCapture,
     landmarker: FaceLandmarker,
@@ -170,6 +192,12 @@ def _capture_trial(
             )
 
 
+# ==============================================================================
+# FULL GAZE ACCURACY TEST ORCHESTRATOR
+# ==============================================================================
+# Explanation:
+#   Executes the full randomized gaze accuracy sequence across all planned targets
+#   and returns the list of completed Trial results.
 def run_gaze_accuracy_test(
     camera: CameraCapture, landmarker: FaceLandmarker, repetitions: int = DEFAULT_REPETITIONS, seed: int | None = None
 ) -> list[Trial]:
@@ -196,6 +224,12 @@ def run_gaze_accuracy_test(
     return trials
 
 
+# ==============================================================================
+# HEAD-POSE REPEATABILITY REPORT GENERATOR
+# ==============================================================================
+# Explanation:
+#   Computes standard deviation (std dev) of yaw, pitch, and roll across repeats
+#   of the same target to assess sensor consistency and measurement stability.
 def repeatability_report(trials: list[Trial]) -> dict[str, dict[str, float]]:
     """Standard deviation of yaw/pitch/roll across all trials for each
     target label — a measurement-consistency metric, NOT accuracy

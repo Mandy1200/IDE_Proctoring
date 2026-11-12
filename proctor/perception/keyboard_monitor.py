@@ -18,9 +18,19 @@ from pynput import keyboard
 
 from proctor.core.models import Event, EventType
 
+# Default seconds of inactivity before emitting KEYBOARD_IDLE
 IDLE_THRESHOLD_SECONDS = 3.0
 
 
+# ==============================================================================
+# KEYBOARD MONITOR CLASS
+# ==============================================================================
+# Explanation:
+#   Listens to OS-level keystroke events in a background thread via pynput.
+#   - Privacy-preserving: Records only the timestamp of activity, NEVER the actual key pressed.
+#   - Emits KEYBOARD_ACTIVE when typing occurs.
+#   - Emits KEYBOARD_IDLE with the idle duration when typing pauses for >= 3.0 seconds.
+#   - Thread-safe event buffer with drain_events() for polling.
 class KeyboardMonitor:
     """Starts a background OS key listener and buffers structured events.
 
@@ -30,6 +40,8 @@ class KeyboardMonitor:
     and clear whatever has been buffered since the last call.
     """
 
+    # Explanation:
+    #   Configures idle threshold and thread synchronization primitives.
     def __init__(self, idle_threshold_seconds: float = IDLE_THRESHOLD_SECONDS) -> None:
         self._idle_threshold = idle_threshold_seconds
         self._events: deque[Event] = deque()
@@ -38,15 +50,21 @@ class KeyboardMonitor:
         self._last_press_time: float | None = None
         self._idle_event_emitted = False
 
+    # Explanation:
+    #   Starts the background OS keystroke listener thread.
     def start(self) -> None:
         self._listener = keyboard.Listener(on_press=self._on_press)
         self._listener.start()
 
+    # Explanation:
+    #   Stops the background listener thread safely.
     def stop(self) -> None:
         if self._listener is not None:
             self._listener.stop()
             self._listener = None
 
+    # Explanation:
+    #   Internal callback triggered on physical key press. Records timestamp only.
     def _on_press(self, key: object) -> None:
         now = time.time()
         with self._lock:
@@ -54,6 +72,9 @@ class KeyboardMonitor:
             self._idle_event_emitted = False
             self._events.append(Event(timestamp=now, event_type=EventType.KEYBOARD_ACTIVE))
 
+    # Explanation:
+    #   Checks if the candidate has ceased typing for longer than the idle threshold.
+    #   Emits a KEYBOARD_IDLE event once per idle period.
     def poll_idle(self, now: float | None = None) -> None:
         now = now if now is not None else time.time()
         with self._lock:
@@ -66,15 +87,19 @@ class KeyboardMonitor:
                     Event(timestamp=now, event_type=EventType.KEYBOARD_IDLE, data={"idle_seconds": idle_for})
                 )
 
+    # Explanation:
+    #   Empties and returns all buffered Event objects accumulated since last call.
     def drain_events(self) -> list[Event]:
         with self._lock:
             events = list(self._events)
             self._events.clear()
             return events
 
+    # Context manager entry
     def __enter__(self) -> "KeyboardMonitor":
         self.start()
         return self
 
+    # Context manager exit
     def __exit__(self, *exc_info: object) -> None:
         self.stop()

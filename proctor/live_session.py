@@ -60,10 +60,17 @@ from proctor.perception.watermark import render_watermark
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger(__name__)
 
+# Polling interval for GUI event loop and video frame processing (150ms ~= 6.6 FPS)
 POLL_INTERVAL_MS = 150
 PREVIEW_WIDTH = 480
 
 
+# ==============================================================================
+# TEXT CONTENT DIFFING HELPER
+# ==============================================================================
+# Explanation:
+#   Computes net character differences between two snapshots of the editor text.
+#   Returns (chars_added, chars_removed) without inspecting the actual code content.
 def diff_text(previous: str, current: str) -> tuple[int, int]:
     """Return (chars_added, chars_removed) for a polled content diff.
 
@@ -75,7 +82,20 @@ def diff_text(previous: str, current: str) -> tuple[int, int]:
     return max(delta, 0), max(-delta, 0)
 
 
+# ==============================================================================
+# INTEGRATED LIVE SESSION APPLICATION CLASS
+# ==============================================================================
+# Explanation:
+#   Desktop Tkinter prototype integrating the entire proctoring pipeline:
+#   - Live webcam feed with face landmarks, head pose, and gaze tracking.
+#   - Real-time identity verification against candidate FaceNet enrollment.
+#   - OS-level keyboard/mouse activity monitoring.
+#   - Simulated code editor with Run, Compile, Submit, and Paste telemetry.
+#   - Live TemporalBehaviorEngine classifying states and logging ReviewEvent items.
+#   - On-screen watermark and status display.
 class LiveSession:
+    # Explanation:
+    #   Initializes hardware, models, monitors, temporal engine, and builds UI window.
     def __init__(
         self,
         root: tk.Tk,
@@ -113,6 +133,9 @@ class LiveSession:
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(POLL_INTERVAL_MS, self._poll)
 
+    # Explanation:
+    #   Constructs the 2-column Tkinter layout: left pane for camera video + status,
+    #   right pane for code editor text widget, action buttons, and review event log.
     def _build_ui(self) -> None:
         self.root.title("Proctoring Engine - Live Session")
 
@@ -144,6 +167,8 @@ class LiveSession:
         self.review_log = scrolledtext.ScrolledText(right, width=60, height=10, font=("Menlo", 10), state="disabled")
         self.review_log.pack()
 
+    # Explanation:
+    #   Routes an event into the live TemporalBehaviorEngine and optionally saves it.
     def _feed_event(self, event: Event) -> None:
         """Route one Event through the engine, and record it if
         --save-events was given (so a real session can later be
@@ -153,27 +178,45 @@ class LiveSession:
         if self.save_events_path is not None:
             self._recorded_events.append(event)
 
+    # Explanation:
+    #   Captures OS clipboard paste shortcut (Cmd+V / Ctrl+V) in the text widget.
     def _on_paste_shortcut(self, _event: object) -> None:
         self._explicit_paste_pending = True
 
+    # Explanation:
+    #   Action callback when candidate clicks "Run".
     def _on_run(self) -> None:
         self._feed_event(self.editor_monitor.on_run(timestamp=time.time()))
         self._append_review_log("-- RUN clicked --")
 
+    # Explanation:
+    #   Action callback when candidate clicks "Compile".
     def _on_compile(self) -> None:
         self._feed_event(self.editor_monitor.on_compile(timestamp=time.time()))
         self._append_review_log("-- COMPILE clicked --")
 
+    # Explanation:
+    #   Action callback when candidate clicks "Submit".
     def _on_submit(self) -> None:
         self._feed_event(self.editor_monitor.on_submit(timestamp=time.time()))
         self._append_review_log("-- SUBMIT clicked --")
 
+    # Explanation:
+    #   Appends a timestamped log entry to the scrolled review event log box.
     def _append_review_log(self, text: str) -> None:
         self.review_log.configure(state="normal")
         self.review_log.insert("end", text + "\n")
         self.review_log.see("end")
         self.review_log.configure(state="disabled")
 
+    # Explanation:
+    #   Primary periodic polling loop (every 150ms):
+    #   - Reads camera frame, extracts landmarks, pose, gaze, face position.
+    #   - Checks biometric identity match if enrollment profile provided.
+    #   - Feeds gaze changes, keyboard idle, and mouse events into temporal engine.
+    #   - Diffs editor text and passes text change / paste events.
+    #   - Pops and displays newly triggered ReviewEvent items.
+    #   - Updates video label and textual telemetry status.
     def _poll(self) -> None:
         if self._closing:
             return

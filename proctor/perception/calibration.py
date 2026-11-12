@@ -59,6 +59,12 @@ class CalibrationError(RuntimeError):
     pass
 
 
+# ==============================================================================
+# PER-FRAME SIGNAL BUFFER CONTAINER
+# ==============================================================================
+# Explanation:
+#   Data structure buffering raw head pose, bounding geometry, and gaze ratios
+#   for a single video frame while the candidate holds down a calibration target.
 @dataclass
 class FrameSignals:
     timestamp: float
@@ -74,6 +80,12 @@ class FrameSignals:
     landmarks: list[Landmark3D]
 
 
+# ==============================================================================
+# OPENCV MOUSE TRACKER
+# ==============================================================================
+# Explanation:
+#   Maintains live mouse coordinates and left-button press state inside the
+#   OpenCV calibration window via GUI callback.
 @dataclass
 class _MouseTracker:
     is_down: bool = False
@@ -91,6 +103,18 @@ def _distance(a: tuple[float, float], b: tuple[float, float]) -> float:
     return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
 
 
+# ==============================================================================
+# FRAME SIGNALS AGGREGATION
+# ==============================================================================
+# Explanation:
+#   Averages buffered FrameSignals collected over the hold period into a single
+#   stable CalibrationSample. Filters out single-frame camera jitter/noise.
+# Inputs:
+#   - target: active CalibrationTarget enum
+#   - screen_x, screen_y: normalized target coordinates
+#   - signals: list of FrameSignals recorded during the hold window
+# Returns:
+#   - CalibrationSample instance with averaged measurements
 def aggregate_frame_signals(
     target: CalibrationTarget,
     screen_x: float,
@@ -137,6 +161,15 @@ def aggregate_frame_signals(
     )
 
 
+# ==============================================================================
+# CALIBRATION VISUAL OVERLAY
+# ==============================================================================
+# Explanation:
+#   Renders the interactive calibration UI onto the frame:
+#   - Draws target crosshair circle at screen coordinates.
+#   - Changes color from red -> orange (holding) -> green (completed).
+#   - Shows expanding progress ring corresponding to hold duration.
+#   - Displays instructions and target counter (e.g. Target 2/5).
 def _draw_calibration_overlay(
     frame,
     target: CalibrationTarget,
@@ -176,6 +209,14 @@ def _draw_calibration_overlay(
     )
 
 
+# ==============================================================================
+# SINGLE TARGET CAPTURE LOOP
+# ==============================================================================
+# Explanation:
+#   Runs the frame loop for a single calibration dot.
+#   Monitors mouse clicks and holds near the target position.
+#   Buffers valid frames while held down. Once held for MIN_HOLD_SECONDS (0.6s),
+#   aggregates the buffered signals and returns the sample.
 def _capture_target(
     camera: CameraCapture,
     landmarker: FaceLandmarker,
@@ -243,6 +284,11 @@ def _capture_target(
             return aggregate_frame_signals(target, screen_x, screen_y, buffer)
 
 
+# ==============================================================================
+# COMPLETION CONFIRMATION DISPLAY
+# ==============================================================================
+# Explanation:
+#   Briefly displays a green "Calibration complete" banner for smooth UX transition.
 def _show_completion_frame(camera: CameraCapture, duration_seconds: float = 1.5) -> None:
     """Briefly show a confirmation frame so the window closing doesn't feel abrupt."""
     end_at = time.monotonic() + duration_seconds
@@ -265,6 +311,17 @@ def _show_completion_frame(camera: CameraCapture, duration_seconds: float = 1.5)
         cv2.waitKey(1)
 
 
+# ==============================================================================
+# FULL 5-POINT CALIBRATION SEQUENCE ORCHESTRATOR
+# ==============================================================================
+# Explanation:
+#   Orchestrates the entire 5-target calibration flow:
+#   1. Creates OpenCV window with mouse listener callback.
+#   2. Iterates through targets in order: TOP_LEFT -> TOP_RIGHT -> BOTTOM_RIGHT -> BOTTOM_LEFT -> CENTER.
+#   3. Captures confirmed hold sample for each point.
+#   4. Shows completion feedback and closes window.
+# Returns:
+#   - List of 5 CalibrationSample objects representing the candidate's screen bounds
 def run_calibration(camera: CameraCapture, landmarker: FaceLandmarker) -> list[CalibrationSample]:
     """Run the full five-point calibration sequence and return the samples."""
     tracker = _MouseTracker()

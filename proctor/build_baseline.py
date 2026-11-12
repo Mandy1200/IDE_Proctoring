@@ -24,6 +24,17 @@ logger = logging.getLogger(__name__)
 DATA_DIR = Path(__file__).resolve().parent.parent / "calibration_data"
 
 
+# ==============================================================================
+# CALIBRATION FILE FINDER
+# ==============================================================================
+# Explanation:
+#   Searches the calibration data directory and returns the path of the most
+#   recent calibration session JSON file. Used when the user runs the baseline
+#   builder without explicitly specifying a path argument.
+# Returns:
+#   - Path to the latest calibration_*.json file
+# Raises:
+#   - SystemExit if no calibration files are found
 def _find_latest_calibration_file() -> Path:
     candidates = sorted(DATA_DIR.glob("calibration_*.json"), key=lambda p: p.stat().st_mtime)
     if not candidates:
@@ -31,25 +42,37 @@ def _find_latest_calibration_file() -> Path:
     return candidates[-1]
 
 
+# ==============================================================================
+# MAIN CLI ENTRY POINT
+# ==============================================================================
+# Explanation:
+#   Loads 5-point calibration samples from disk, computes the personalized
+#   min/max baseline ranges (yaw, pitch, roll, face coordinates, gaze ratios),
+#   saves the baseline to a new timestamped JSON file, and prints the summary.
 def main() -> None:
+    # Set up command-line arguments (optional calibration file path)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("calibration_path", nargs="?", type=Path, default=None)
     args = parser.parse_args()
 
+    # Determine calibration file path and load sample records
     calibration_path = args.calibration_path or _find_latest_calibration_file()
     logger.info("Loading calibration samples from %s", calibration_path)
     samples = load_calibration_samples(calibration_path)
 
+    # Compute the candidate's personalized baseline envelope
     try:
         baseline = build_candidate_baseline(samples)
     except BaselineError as exc:
         logger.error(str(exc))
         raise SystemExit(1) from exc
 
+    # Persist baseline to calibration_data/baseline_<timestamp>.json
     output_path = DATA_DIR / f"baseline_{int(time.time())}.json"
     save_candidate_baseline(output_path, baseline)
     logger.info("Saved baseline (%d samples) to %s", baseline.sample_count, output_path)
 
+    # Display calibrated signal ranges on screen for review
     for name in ("yaw", "pitch", "roll", "face_center_x", "face_center_y", "face_width", "face_height"):
         r = getattr(baseline, name)
         logger.info("%-16s [%+7.2f, %+7.2f]", name, r.min, r.max)

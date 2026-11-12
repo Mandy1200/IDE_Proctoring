@@ -12,12 +12,21 @@ from enum import Enum
 from pydantic import BaseModel, Field
 
 
+# ==============================================================================
+# PERCEPTION DATA MODELS
+# ==============================================================================
+
+# Explanation:
+#   Normalized 3D facial coordinate (x, y, z) output by MediaPipe Face Landmarker.
+#   x, y are normalized to [0.0, 1.0] by image width/height; z represents depth.
 class Landmark3D(BaseModel):
     x: float
     y: float
     z: float
 
 
+# Explanation:
+#   Per-frame detection container holding landmarks, face count, and dimensions.
 class FaceLandmarkResult(BaseModel):
     """Structured output of the FaceLandmarker abstraction for one frame.
 
@@ -37,6 +46,11 @@ class FaceLandmarkResult(BaseModel):
     face_count: int = 0
 
 
+# Explanation:
+#   Head orientation angles in degrees:
+#   - yaw: left (-) / right (+)
+#   - pitch: down (-) / up (+)
+#   - roll: head tilt sideways
 class HeadPose(BaseModel):
     """Raw perception signal. Not a judgment of any kind."""
 
@@ -81,6 +95,10 @@ class FacePosition(BaseModel):
     height: float
 
 
+# ==============================================================================
+# CALIBRATION & PERSONAL BASELINE MODELS
+# ==============================================================================
+
 class CalibrationTarget(str, Enum):
     """The five-point calibration sequence, in display order."""
 
@@ -91,6 +109,8 @@ class CalibrationTarget(str, Enum):
     CENTER = "CENTER"
 
 
+# Explanation:
+#   Averaged head pose, gaze ratio, and facial dimensions for a single calibration target.
 class CalibrationSample(BaseModel):
     """One calibration point: where the candidate looked, and what their
     face/gaze signals looked like while looking there. Values are
@@ -117,6 +137,8 @@ class CalibrationSample(BaseModel):
     landmarks: list[Landmark3D] = Field(default_factory=list)
 
 
+# Explanation:
+#   A calibrated [min, max] envelope representing expected values for one signal.
 class FeatureRange(BaseModel):
     """A candidate-specific expected range for one signal, built from
     calibration data. Describes what "normal screen-facing" looks like
@@ -130,6 +152,8 @@ class FeatureRange(BaseModel):
         return self.min <= value <= self.max
 
 
+# Explanation:
+#   Complete personalized envelope for a candidate across all tracked signals.
 class CandidateBaseline(BaseModel):
     """Personalized head-pose/gaze/face-position envelope, built once
     from five-point calibration data. Everything here is descriptive
@@ -154,6 +178,12 @@ class CandidateBaseline(BaseModel):
     gaze_vertical_ratio: FeatureRange | None = None
 
 
+# ==============================================================================
+# UNIFIED EVENT VOCABULARY & EVENT STREAM
+# ==============================================================================
+
+# Explanation:
+#   Complete enumeration of discrete events emitted across perception, monitors, and editor.
 class EventType(str, Enum):
     """The unified event vocabulary. Every module (camera-derived
     perception, keyboard, mouse, calibration) emits events from this
@@ -183,6 +213,8 @@ class EventType(str, Enum):
     SUBMIT = "SUBMIT"
 
 
+# Explanation:
+#   Individual timestamped event payload stored in the session timeline.
 class Event(BaseModel):
     """One entry in the unified, timestamped event stream.
 
@@ -198,6 +230,12 @@ class Event(BaseModel):
     data: dict = Field(default_factory=dict)
 
 
+# ==============================================================================
+# BEHAVIORAL STATE & REVIEW MODELS
+# ==============================================================================
+
+# Explanation:
+#   States tracked by the temporal state machine as the candidate interacts.
 class BehaviorState(str, Enum):
     """States the temporal behavior engine tracks candidates moving
     through. None of these are a verdict — POTENTIAL_ANOMALY means "a
@@ -212,6 +250,8 @@ class BehaviorState(str, Enum):
     POTENTIAL_ANOMALY = "POTENTIAL_ANOMALY"
 
 
+# Explanation:
+#   A discrete state transition record accompanied by an explainable human reason.
 class BehaviorStateChange(BaseModel):
     """One state transition made by the temporal behavior engine, with
     a human-readable reason — explainable events over opaque scores.
@@ -222,6 +262,8 @@ class BehaviorStateChange(BaseModel):
     reason: str
 
 
+# Explanation:
+#   Surfaces a noteworthy behavioral pattern (e.g. repeated cycles) for a human examiner.
 class ReviewEvent(BaseModel):
     """A behavioral pattern flagged as worth a human reviewing.
 
@@ -240,6 +282,8 @@ class ReviewEvent(BaseModel):
     details: dict = Field(default_factory=dict)
 
 
+# Explanation:
+#   Objective duration and timing metrics for a behavioral interval.
 class TimingMetrics(BaseModel):
     """Explicit, explainable timing measurements for one behavioral
     moment (a gaze deviation, a look-away/return/answer cycle, an idle
