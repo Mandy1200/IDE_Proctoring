@@ -1,15 +1,12 @@
-opencv-python>=4.9,<5
+# numpy stays below 2 because torch 2.2 and facenet-pytorch 2.6 are built against it.
+opencv-python>=4.9,<4.12
+opencv-contrib-python>=4.9,<4.12
 mediapipe>=0.10.14,<0.11
-numpy>=2,<3
+numpy>=1.26,<2
 pynput>=1.7,<2
 pydantic>=2.6,<3
-pytest>=8.0,<9
-Pillow>=10.0,<13
-
-# Real pretrained face-embedding model for identity verification (Step 16) —
-# the one deliberate exception to "no ML model" in this codebase. Note:
-# facenet-pytorch's own metadata pins numpy<2, but it works fine with numpy 2.x
-# in practice (verified) — that pin is just outdated, don't let pip downgrade numpy.
-torch>=2.2,<3
-torchvision>=0.17,<1
-facenet-pytorch>=2.6,<3
+pytest>=8.0,<10
+Pillow>=10.0,<10.3
+torch>=2.2,<2.3
+torchvision>=0.17,<0.18
+facenet-pytorch==2.6.0
