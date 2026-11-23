@@ -13,7 +13,14 @@ so nothing is hard-coded elsewhere.
 
 from __future__ import annotations
 
-from proctor.core.models import FaceLandmarkResult, GazeDirection, GazeEstimate, HeadPose
+from proctor.core.models import (
+    CandidateBaseline,
+    FaceLandmarkResult,
+    FeatureRange,
+    GazeDirection,
+    GazeEstimate,
+    HeadPose,
+)
 
 # MediaPipe Face Landmarker (468/478-point mesh) indices. Iris points
 # (468/473) are only present when the model outputs refined landmarks
@@ -145,6 +152,49 @@ def _classify_from_head_pose(head_pose: HeadPose | None) -> GazeDirection:
     return GazeDirection.SCREEN
 
 
+def _range_excess(value: float, feature_range: FeatureRange) -> float:
+    """Signed distance outside the range, in units of the range's width."""
+    width = feature_range.max - feature_range.min
+    if width <= 0:
+        return 0.0
+    if value > feature_range.max:
+        return (value - feature_range.max) / width
+    if value < feature_range.min:
+        return (value - feature_range.min) / width
+    return 0.0
+
+
+def _classify_against_baseline(
+    horizontal_ratio: float | None,
+    vertical_ratio: float | None,
+    head_pose: HeadPose | None,
+    baseline: CandidateBaseline,
+) -> GazeDirection:
+    """SCREEN while every signal is inside this candidate's calibrated range."""
+    if head_pose is None and (horizontal_ratio is None or vertical_ratio is None):
+        return GazeDirection.UNKNOWN
+
+    excesses: list[tuple[float, GazeDirection, GazeDirection]] = []
+    if head_pose is not None:
+        excesses.append((_range_excess(head_pose.yaw, baseline.yaw), GazeDirection.LEFT, GazeDirection.RIGHT))
+        excesses.append((_range_excess(head_pose.pitch, baseline.pitch), GazeDirection.DOWN, GazeDirection.UP))
+    if horizontal_ratio is not None and baseline.gaze_horizontal_ratio is not None:
+        excesses.append(
+            (_range_excess(horizontal_ratio, baseline.gaze_horizontal_ratio), GazeDirection.LEFT, GazeDirection.RIGHT)
+        )
+    if vertical_ratio is not None and baseline.gaze_vertical_ratio is not None:
+        excesses.append(
+            (_range_excess(vertical_ratio, baseline.gaze_vertical_ratio), GazeDirection.DOWN, GazeDirection.UP)
+        )
+
+    if not excesses:
+        return GazeDirection.UNKNOWN
+    excess, positive, negative = max(excesses, key=lambda item: abs(item[0]))
+    if excess == 0.0:
+        return GazeDirection.SCREEN
+    return positive if excess > 0 else negative
+
+
 # ==============================================================================
 # PRIMARY GAZE ESTIMATION FUNCTION
 # ==============================================================================
@@ -158,17 +208,37 @@ def _classify_from_head_pose(head_pose: HeadPose | None) -> GazeDirection:
 #   - head_pose: estimated 3D head pose (yaw/pitch/roll)
 # Returns:
 #   - GazeEstimate object containing direction (SCREEN/UP/DOWN/LEFT/RIGHT/UNKNOWN)
-def compute_gaze(face_result: FaceLandmarkResult, head_pose: HeadPose | None) -> GazeEstimate:
+def compute_gaze(
+    face_result: FaceLandmarkResult,
+    head_pose: HeadPose | None,
+    baseline: CandidateBaseline | None = None,
+) -> GazeEstimate:
     """Estimate approximate gaze direction for one frame.
 
     Prefers iris-based estimation; falls back to head pose alone when
     iris landmarks are unavailable or degenerate (e.g. eyes not fully
-    visible). Returns UNKNOWN only when neither signal is usable.
+    visible). Returns UNKNOWN only when neither signal is usable. With a
+    baseline, "SCREEN" means inside this candidate's calibrated ranges and
+    the universal thresholds are not used.
     """
     timestamp = face_result.timestamp
 
     if not face_result.detected:
         return GazeEstimate(timestamp=timestamp, direction=GazeDirection.UNKNOWN)
+
+    if baseline is not None:
+        left = _eye_ratios(face_result, "left")
+        right = _eye_ratios(face_result, "right")
+        horizontal_ratio = vertical_ratio = None
+        if left is not None and right is not None:
+            horizontal_ratio = (left[0] + (1.0 - right[0])) / 2.0
+            vertical_ratio = (left[1] + right[1]) / 2.0
+        return GazeEstimate(
+            timestamp=timestamp,
+            direction=_classify_against_baseline(horizontal_ratio, vertical_ratio, head_pose, baseline),
+            horizontal_ratio=horizontal_ratio,
+            vertical_ratio=vertical_ratio,
+        )
 
     if head_pose is not None and (
         abs(head_pose.yaw) >= FALLBACK_YAW_THRESHOLD or abs(head_pose.pitch) >= FALLBACK_PITCH_THRESHOLD

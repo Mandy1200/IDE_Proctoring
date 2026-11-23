@@ -1,6 +1,15 @@
 from __future__ import annotations
 
-from proctor.core.models import FaceLandmarkResult, GazeDirection, HeadPose, Landmark3D
+import pytest
+
+from proctor.core.models import (
+    CandidateBaseline,
+    FaceLandmarkResult,
+    FeatureRange,
+    GazeDirection,
+    HeadPose,
+    Landmark3D,
+)
 from proctor.perception.gaze import EYE_LANDMARK_INDICES, FALLBACK_PITCH_THRESHOLD, compute_gaze
 
 WIDTH, HEIGHT = 640, 480
@@ -82,3 +91,58 @@ def test_missing_iris_landmarks_falls_back_to_unknown_without_head_pose() -> Non
     )
     gaze = compute_gaze(result, head_pose=None)
     assert gaze.direction == GazeDirection.UNKNOWN
+
+
+
+def _baseline() -> CandidateBaseline:
+    wide = FeatureRange(min=0.0, max=1.0)
+    return CandidateBaseline(
+        created_at=0.0,
+        sample_count=5,
+        yaw=FeatureRange(min=-10.0, max=10.0),
+        pitch=FeatureRange(min=10.0, max=30.0),
+        roll=FeatureRange(min=-10.0, max=10.0),
+        face_center_x=wide,
+        face_center_y=wide,
+        face_width=wide,
+        face_height=wide,
+        gaze_horizontal_ratio=FeatureRange(min=0.3, max=0.7),
+        gaze_vertical_ratio=FeatureRange(min=0.3, max=0.7),
+    )
+
+
+def _centered() -> FaceLandmarkResult:
+    return _build_face_result(_eye_center(_LEFT_EYE), _eye_center(_RIGHT_EYE))
+
+
+def test_baseline_treats_candidates_normal_camera_angle_as_screen() -> None:
+    pose = HeadPose(timestamp=0.0, yaw=0.0, pitch=21.0, roll=0.0)
+    assert compute_gaze(_centered(), pose).direction == GazeDirection.DOWN
+    assert compute_gaze(_centered(), pose, _baseline()).direction == GazeDirection.SCREEN
+
+
+@pytest.mark.parametrize(
+    ("yaw", "pitch", "expected"),
+    [
+        (0.0, 40.0, GazeDirection.DOWN),
+        (0.0, 0.0, GazeDirection.UP),
+        (25.0, 20.0, GazeDirection.LEFT),
+        (-25.0, 20.0, GazeDirection.RIGHT),
+    ],
+)
+def test_baseline_reports_direction_outside_range(yaw: float, pitch: float, expected: GazeDirection) -> None:
+    pose = HeadPose(timestamp=0.0, yaw=yaw, pitch=pitch, roll=0.0)
+    assert compute_gaze(_centered(), pose, _baseline()).direction == expected
+
+
+def test_baseline_uses_iris_when_head_is_in_range() -> None:
+    x = (_LEFT_EYE["inner_corner"][0] + _LEFT_EYE["outer_corner"][0]) / 2
+    rx = (_RIGHT_EYE["inner_corner"][0] + _RIGHT_EYE["outer_corner"][0]) / 2
+    result = _build_face_result((x, _LEFT_EYE["bottom_lid"][1]), (rx, _RIGHT_EYE["bottom_lid"][1]))
+    pose = HeadPose(timestamp=0.0, yaw=0.0, pitch=20.0, roll=0.0)
+    assert compute_gaze(result, pose, _baseline()).direction == GazeDirection.DOWN
+
+
+def test_baseline_without_any_signal_is_unknown() -> None:
+    truncated = FaceLandmarkResult(detected=True, timestamp=0.0, image_width=WIDTH, image_height=HEIGHT)
+    assert compute_gaze(truncated, None, _baseline()).direction == GazeDirection.UNKNOWN
