@@ -4,3 +4,7 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 .claude/
+
+# Candidate biometric and session data must never be committed
+calibration_data/
+evaluation_data/
