@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from proctor.core.models import CalibrationSample, CalibrationTarget, CandidateBaseline, FeatureRange, Landmark3D
 from proctor.core.storage import (
+    EnrollmentFormatError,
     load_calibration_samples,
     load_candidate_baseline,
+    load_identity_enrollment,
     save_calibration_samples,
     save_candidate_baseline,
 )
@@ -58,3 +62,14 @@ def test_baseline_save_and_load_round_trip(tmp_path: Path) -> None:
     loaded = load_candidate_baseline(path)
 
     assert loaded == baseline
+
+
+
+def test_old_format_enrollment_gives_actionable_error(tmp_path: Path) -> None:
+    path = tmp_path / "enrollment.json"
+    path.write_text(
+        '{"created_at": 1.0, "samples": {"CENTER": '
+        '{"interocular_ratio": 0.5, "nose_to_chin_ratio": 0.4, "face_aspect_ratio": 0.8}}}'
+    )
+    with pytest.raises(EnrollmentFormatError, match="enroll_identity"):
+        load_identity_enrollment(path)

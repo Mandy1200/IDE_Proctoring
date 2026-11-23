@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from proctor.core.models import CalibrationSample, CandidateBaseline, Event, IdentityEnrollment
 
@@ -18,6 +18,10 @@ _CALIBRATION_SAMPLE_LIST = TypeAdapter(list[CalibrationSample])
 _CANDIDATE_BASELINE = TypeAdapter(CandidateBaseline)
 _EVENT_LIST = TypeAdapter(list[Event])
 _IDENTITY_ENROLLMENT = TypeAdapter(IdentityEnrollment)
+
+
+class EnrollmentFormatError(ValueError):
+    pass
 
 
 # ==============================================================================
@@ -125,4 +129,10 @@ def save_identity_enrollment(path: Path | str, enrollment: IdentityEnrollment) -
 def load_identity_enrollment(path: Path | str) -> IdentityEnrollment:
     path = Path(path)
     data = json.loads(path.read_text())
-    return _IDENTITY_ENROLLMENT.validate_python(data)
+    try:
+        return _IDENTITY_ENROLLMENT.validate_python(data)
+    except ValidationError as exc:
+        raise EnrollmentFormatError(
+            f"{path} is not a valid face enrollment (it may use the old format). "
+            "Re-enroll with: python -m proctor.enroll_identity"
+        ) from exc

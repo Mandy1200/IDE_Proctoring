@@ -18,7 +18,7 @@ import argparse
 import logging
 from pathlib import Path
 
-from proctor.core.storage import load_identity_enrollment
+from proctor.core.storage import EnrollmentFormatError, load_identity_enrollment
 from proctor.evaluation.identity_accuracy import (
     IdentityAccuracyError,
     compute_confusion,
@@ -83,7 +83,11 @@ def main() -> None:
         parser.error("--enrollment is required unless --report is given")
 
     # Load enrolled candidate face reference
-    enrollment = load_identity_enrollment(args.enrollment)
+    try:
+        enrollment = load_identity_enrollment(args.enrollment)
+    except EnrollmentFormatError as exc:
+        logger.error(str(exc))
+        raise SystemExit(1) from exc
 
     # Initialize landmark detector
     try:

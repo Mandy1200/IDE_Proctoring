@@ -43,7 +43,12 @@ from PIL import Image, ImageTk
 
 from proctor.behavior.temporal_engine import TemporalBehaviorEngine
 from proctor.core.models import CandidateBaseline, Event, IdentityEnrollment
-from proctor.core.storage import load_candidate_baseline, load_identity_enrollment, save_events
+from proctor.core.storage import (
+    EnrollmentFormatError,
+    load_candidate_baseline,
+    load_identity_enrollment,
+    save_events,
+)
 from proctor.perception.baseline_activity import gaze_change_event
 from proctor.perception.camera import CameraCapture, CameraError
 from proctor.perception.editor_monitor import EditorMonitor
@@ -231,7 +236,7 @@ class LiveSession:
 
         face_result = self.landmarker.process(frame)
         pose = compute_head_pose(face_result)
-        gaze = compute_gaze(face_result, pose)
+        gaze = compute_gaze(face_result, pose, self.baseline)
         face_position = compute_face_position(face_result)
         identity_result = None
         if self.enrollment is not None and self.embedder is not None:
@@ -363,7 +368,11 @@ def main() -> None:
     args = parser.parse_args()
 
     baseline = load_candidate_baseline(args.baseline) if args.baseline else None
-    enrollment = load_identity_enrollment(args.enrollment) if args.enrollment else None
+    try:
+        enrollment = load_identity_enrollment(args.enrollment) if args.enrollment else None
+    except EnrollmentFormatError as exc:
+        logger.error(str(exc))
+        raise SystemExit(1) from exc
 
     root = tk.Tk()
     try:

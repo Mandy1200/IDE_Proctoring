@@ -24,7 +24,7 @@ from pathlib import Path
 import cv2
 
 from proctor.core.models import CandidateBaseline, IdentityEnrollment
-from proctor.core.storage import load_candidate_baseline, load_identity_enrollment
+from proctor.core.storage import EnrollmentFormatError, load_candidate_baseline, load_identity_enrollment
 from proctor.perception.camera import CameraCapture, CameraError
 from proctor.perception.face_geometry import compute_face_position
 from proctor.perception.face_landmarker import DEFAULT_MODEL_PATH, FaceLandmarker, FaceLandmarkerError
@@ -126,7 +126,11 @@ def main() -> None:
     # Load biometric identity enrollment profile if provided
     enrollment: IdentityEnrollment | None = None
     if args.enrollment is not None:
-        enrollment = load_identity_enrollment(args.enrollment)
+        try:
+            enrollment = load_identity_enrollment(args.enrollment)
+        except EnrollmentFormatError as exc:
+            logger.error(str(exc))
+            raise SystemExit(1) from exc
         logger.info("Loaded identity enrollment from %s", args.enrollment)
 
     # Initialize FaceLandmarker (detect up to 2 faces when identity checking is active)
@@ -157,7 +161,7 @@ def main() -> None:
                 # Run perception pipeline on current frame
                 face_result = landmarker.process(frame)
                 pose = compute_head_pose(face_result)
-                gaze = compute_gaze(face_result, pose)
+                gaze = compute_gaze(face_result, pose, baseline)
                 face_position = compute_face_position(face_result)
                 
                 # Biometric identity verification
