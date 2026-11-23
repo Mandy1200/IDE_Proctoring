@@ -43,3 +43,13 @@ def test_run_compile_submit_events() -> None:
     assert monitor.on_run(timestamp=1.0).event_type == EventType.RUN
     assert monitor.on_compile(timestamp=1.0).event_type == EventType.COMPILE
     assert monitor.on_submit(timestamp=1.0).event_type == EventType.SUBMIT
+
+
+def test_default_thresholds_label_big_unflagged_insertion_as_large() -> None:
+    event = EditorMonitor().on_text_change(chars_added=200, chars_removed=0, timestamp=1.0)
+    assert event.event_type == EventType.LARGE_CODE_INSERTION
+
+
+def test_explicit_paste_stays_paste_when_large() -> None:
+    event = EditorMonitor().on_text_change(chars_added=200, chars_removed=0, explicit_paste=True, timestamp=1.0)
+    assert event.event_type == EventType.PASTE

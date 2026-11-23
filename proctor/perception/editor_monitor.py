@@ -61,8 +61,9 @@ class EditorMonitor:
     # Explanation:
     #   Translates character count deltas into a categorized Event:
     #   - If only characters removed -> DELETE event.
-    #   - If explicit paste or characters >= 8 -> PASTE event.
+    #   - If explicit paste -> PASTE event.
     #   - If characters >= 40 -> LARGE_CODE_INSERTION event.
+    #   - If characters >= 8 -> PASTE event.
     #   - Otherwise -> KEYBOARD_TYPING event.
     def on_text_change(
         self,
@@ -84,13 +85,16 @@ class EditorMonitor:
         if chars_added <= 0 and chars_removed > 0:
             return Event(timestamp=timestamp, event_type=EventType.DELETE, data={"chars_removed": chars_removed})
 
-        if explicit_paste or chars_added >= self._paste_min_chars:
+        if explicit_paste:
             return Event(timestamp=timestamp, event_type=EventType.PASTE, data={"chars_added": chars_added})
 
         if chars_added >= self._large_insertion_min_chars:
             return Event(
                 timestamp=timestamp, event_type=EventType.LARGE_CODE_INSERTION, data={"chars_added": chars_added}
             )
+
+        if chars_added >= self._paste_min_chars:
+            return Event(timestamp=timestamp, event_type=EventType.PASTE, data={"chars_added": chars_added})
 
         return Event(timestamp=timestamp, event_type=EventType.KEYBOARD_TYPING, data={"chars_added": chars_added})
 

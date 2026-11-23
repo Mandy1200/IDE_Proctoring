@@ -125,6 +125,8 @@ class TemporalBehaviorEngine:
         self._away_since: float | None = None
         self._returned_at: float | None = None
         self._pending_cycle: _Cycle | None = None
+        # Outlives _pending_cycle: the Cmd+V keypress answers the cycle just before the paste lands.
+        self._insertion_candidate: _Cycle | None = None
         self._completed_cycles: list[_Cycle] = []
         self._last_activity_time: float | None = None
 
@@ -258,6 +260,7 @@ class TemporalBehaviorEngine:
                     away_end=event.timestamp,
                     had_activity_during_away=self._activity_during_current_away,
                 )
+                self._insertion_candidate = self._pending_cycle
                 self._away_since = None
                 self._returned_at = event.timestamp
                 self._activity_during_current_away = False  # reset for the next away period
@@ -282,6 +285,7 @@ class TemporalBehaviorEngine:
         was_already_away = self._away_since is not None
         self._away_since = event.timestamp
         self._pending_cycle = None  # left again before any pending cycle was answered
+        self._insertion_candidate = None
         if not was_already_away:
             self._activity_during_current_away = False  # fresh away period starting
         return self._transition(BehaviorState.LOOKING_AWAY, event.timestamp, f"gaze moved {direction}")
@@ -295,6 +299,9 @@ class TemporalBehaviorEngine:
 
         if self.current_state in (BehaviorState.LOOKING_AWAY, BehaviorState.THINKING):
             self._activity_during_current_away = True
+
+        if event.event_type == EventType.KEYBOARD_TYPING:
+            self._insertion_candidate = None
 
         if self._pending_cycle is not None and self._pending_cycle.answered_at is None:
             if event.timestamp - self._pending_cycle.away_end <= self._answer_window:
@@ -320,10 +327,9 @@ class TemporalBehaviorEngine:
         single occurrence — per spec, "this becomes a potentially
         important review signal" even once. Still not a verdict.
         """
-        cycle = self._pending_cycle
+        cycle = self._insertion_candidate
         is_unattended_return = (
             cycle is not None
-            and cycle.answered_at is None
             and not cycle.had_activity_during_away
             and event.timestamp - cycle.away_end <= UNATTENDED_CODE_INSERTION_WINDOW_SECONDS
         )
@@ -354,6 +360,7 @@ class TemporalBehaviorEngine:
                 )
             )
             self._pending_cycle = None
+            self._insertion_candidate = None
             return self._transition(
                 BehaviorState.POTENTIAL_ANOMALY, event.timestamp, "code inserted right after an unattended look-away"
             )

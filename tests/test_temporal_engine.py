@@ -294,3 +294,43 @@ def test_ordinary_typing_transitions_to_interacting() -> None:
     change = engine.process_event(Event(timestamp=1.0, event_type=EventType.KEYBOARD_TYPING, data={"chars_added": 1}))
     assert change is not None
     assert change.state == BehaviorState.INTERACTING
+
+
+
+def _look_away_and_return(engine: TemporalBehaviorEngine) -> None:
+    engine.process_event(_gaze_event(0.0, "DOWN"))
+    engine.process_event(_gaze_event(3.0, "SCREEN"))
+
+
+def test_paste_shortcut_keypress_does_not_hide_unattended_paste() -> None:
+    engine = TemporalBehaviorEngine()
+    _look_away_and_return(engine)
+    engine.process_event(_activity_event(3.3, EventType.KEYBOARD_ACTIVE))
+    change = engine.process_event(Event(timestamp=3.4, event_type=EventType.PASTE, data={"chars_added": 200}))
+
+    assert change is not None and change.state == BehaviorState.POTENTIAL_ANOMALY
+    assert [r.category for r in engine.pop_review_events()] == ["LOOK_AWAY_THEN_CODE_INSERTION"]
+
+
+def test_paste_after_settling_inside_window_is_still_flagged() -> None:
+    engine = TemporalBehaviorEngine(returning_window_seconds=1.5)
+    _look_away_and_return(engine)
+    engine.tick(4.6)
+    engine.process_event(Event(timestamp=4.8, event_type=EventType.PASTE, data={"chars_added": 200}))
+    assert len(engine.pop_review_events()) == 1
+
+
+def test_real_typing_after_return_clears_paste_correlation() -> None:
+    engine = TemporalBehaviorEngine()
+    _look_away_and_return(engine)
+    engine.process_event(Event(timestamp=3.2, event_type=EventType.KEYBOARD_TYPING, data={"chars_added": 3}))
+    engine.process_event(Event(timestamp=3.5, event_type=EventType.PASTE, data={"chars_added": 200}))
+    assert engine.pop_review_events() == []
+
+
+def test_one_look_away_flags_only_one_paste() -> None:
+    engine = TemporalBehaviorEngine()
+    _look_away_and_return(engine)
+    engine.process_event(Event(timestamp=3.4, event_type=EventType.PASTE, data={"chars_added": 200}))
+    engine.process_event(Event(timestamp=3.6, event_type=EventType.PASTE, data={"chars_added": 200}))
+    assert len(engine.pop_review_events()) == 1
