@@ -16,8 +16,8 @@ WIDTH, HEIGHT = 640, 480
 
 # Baseline normalized eye geometry: outer/inner corners define eye width,
 # top/bottom lids define eye height. Iris position is what we vary per test.
-_LEFT_EYE = {"inner_corner": (0.42, 0.45), "outer_corner": (0.30, 0.45), "top_lid": (0.36, 0.42), "bottom_lid": (0.36, 0.48)}
-_RIGHT_EYE = {"inner_corner": (0.58, 0.45), "outer_corner": (0.70, 0.45), "top_lid": (0.64, 0.42), "bottom_lid": (0.64, 0.48)}
+_RIGHT_EYE = {"inner_corner": (0.42, 0.45), "outer_corner": (0.30, 0.45), "top_lid": (0.36, 0.42), "bottom_lid": (0.36, 0.48)}
+_LEFT_EYE = {"inner_corner": (0.58, 0.45), "outer_corner": (0.70, 0.45), "top_lid": (0.64, 0.42), "bottom_lid": (0.64, 0.48)}
 
 
 def _build_face_result(left_iris: tuple[float, float], right_iris: tuple[float, float]) -> FaceLandmarkResult:
@@ -146,3 +146,25 @@ def test_baseline_uses_iris_when_head_is_in_range() -> None:
 def test_baseline_without_any_signal_is_unknown() -> None:
     truncated = FaceLandmarkResult(detected=True, timestamp=0.0, image_width=WIDTH, image_height=HEIGHT)
     assert compute_gaze(truncated, None, _baseline()).direction == GazeDirection.UNKNOWN
+
+
+@pytest.mark.parametrize(("shift", "expected"), [(0.04, GazeDirection.LEFT), (-0.04, GazeDirection.RIGHT)])
+def test_iris_left_right_is_the_subjects_own_side(shift: float, expected: GazeDirection) -> None:
+    # Unmirrored frame: the subject's left is toward larger image x.
+    lx, ly = _eye_center(_LEFT_EYE)
+    rx, ry = _eye_center(_RIGHT_EYE)
+    result = _build_face_result((lx + shift, ly), (rx + shift, ry))
+    assert compute_gaze(result, None).direction == expected
+    assert compute_gaze(result, None, _baseline()).direction == expected
+
+
+def test_eye_indices_match_mediapipes_own_left_and_right() -> None:
+    from mediapipe.tasks.python.vision import FaceLandmarksConnections as fc
+
+    for eye, connections, iris in (
+        ("left", fc.FACE_LANDMARKS_LEFT_EYE, fc.FACE_LANDMARKS_LEFT_IRIS),
+        ("right", fc.FACE_LANDMARKS_RIGHT_EYE, fc.FACE_LANDMARKS_RIGHT_IRIS),
+    ):
+        contour = {i for c in connections for i in (c.start, c.end)}
+        assert EYE_LANDMARK_INDICES[eye]["iris_center"] == min(c.start for c in iris) - 1
+        assert {v for k, v in EYE_LANDMARK_INDICES[eye].items() if k != "iris_center"} <= contour

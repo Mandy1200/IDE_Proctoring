@@ -17,15 +17,15 @@ import cv2
 from proctor.core.models import FaceLandmarkResult, HeadPose
 
 # MediaPipe Face Landmarker (468-point mesh) indices for a stable 6-point
-# solvePnP correspondence: nose tip, chin, left eye outer corner,
-# right eye outer corner, left mouth corner, right mouth corner.
+# solvePnP correspondence. Left/right are the subject's own sides, so in an
+# unmirrored frame the subject's right side is on the left of the image.
 POSE_LANDMARK_INDICES: dict[str, int] = {
     "nose_tip": 1,
     "chin": 152,
-    "left_eye_outer": 33,
-    "right_eye_outer": 263,
-    "left_mouth_corner": 61,
-    "right_mouth_corner": 291,
+    "right_eye_outer": 33,
+    "left_eye_outer": 263,
+    "right_mouth_corner": 61,
+    "left_mouth_corner": 291,
 }
 
 # Generic 3D face model (arbitrary units, roughly millimeters) matched to
@@ -39,10 +39,10 @@ _MODEL_POINTS_3D = np.array(
     [
         (0.0, 0.0, 0.0),  # nose tip
         (0.0, 330.0, 65.0),  # chin
-        (-225.0, -170.0, 135.0),  # left eye outer corner
-        (225.0, -170.0, 135.0),  # right eye outer corner
-        (-150.0, 150.0, 125.0),  # left mouth corner
-        (150.0, 150.0, 125.0),  # right mouth corner
+        (-225.0, -170.0, 135.0),  # right eye outer corner
+        (225.0, -170.0, 135.0),  # left eye outer corner
+        (-150.0, 150.0, 125.0),  # right mouth corner
+        (150.0, 150.0, 125.0),  # left mouth corner
     ],
     dtype=np.float64,
 )
@@ -90,18 +90,22 @@ def _camera_matrix(image_width: int, image_height: int) -> np.ndarray:
 # Returns:
 #   - Tuple of floats: (yaw, pitch, roll) in degrees
 def _rotation_matrix_to_euler_angles(rotation_matrix: np.ndarray) -> tuple[float, float, float]:
-    """Return (yaw, pitch, roll) in degrees from a 3x3 rotation matrix."""
+    """Return (yaw, pitch, roll) in degrees for R = Rz(roll) Ry(-yaw) Rx(pitch).
+
+    Camera axes are x right, y down, z into the scene. Positive yaw is the
+    subject's left (image right), positive pitch is down, positive roll is
+    clockwise in the image.
+    """
     sy = np.sqrt(rotation_matrix[0, 0] ** 2 + rotation_matrix[1, 0] ** 2)
     singular = sy < 1e-6
 
     if not singular:
-        pitch = np.arctan2(-rotation_matrix[2, 0], sy)
-        yaw = np.arctan2(rotation_matrix[1, 0], rotation_matrix[0, 0])
-        roll = np.arctan2(rotation_matrix[2, 1], rotation_matrix[2, 2])
+        pitch = np.arctan2(rotation_matrix[2, 1], rotation_matrix[2, 2])
+        roll = np.arctan2(rotation_matrix[1, 0], rotation_matrix[0, 0])
     else:
-        pitch = np.arctan2(-rotation_matrix[2, 0], sy)
-        yaw = np.arctan2(-rotation_matrix[1, 2], rotation_matrix[1, 1])
+        pitch = np.arctan2(-rotation_matrix[1, 2], rotation_matrix[1, 1])
         roll = 0.0
+    yaw = np.arctan2(rotation_matrix[2, 0], sy)
 
     return np.degrees(yaw), np.degrees(pitch), np.degrees(roll)
 

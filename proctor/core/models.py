@@ -46,11 +46,16 @@ class FaceLandmarkResult(BaseModel):
     face_count: int = 0
 
 
+# Bump when the meaning of stored angles or gaze ratios changes. Version 1
+# (files without the field) had mislabeled axes and reversed left/right.
+POSE_VERSION = 2
+
+
 # Explanation:
 #   Head orientation angles in degrees:
-#   - yaw: left (-) / right (+)
-#   - pitch: down (-) / up (+)
-#   - roll: head tilt sideways
+#   - yaw: subject's left (+) / right (-)
+#   - pitch: down (+) / up (-)
+#   - roll: clockwise tilt in the unmirrored image (+)
 class HeadPose(BaseModel):
     """Raw perception signal. Not a judgment of any kind."""
 
@@ -100,13 +105,17 @@ class FacePosition(BaseModel):
 # ==============================================================================
 
 class CalibrationTarget(str, Enum):
-    """The five-point calibration sequence, in display order."""
+    """Calibration points. The CLI uses the first five; the Test Lab uses all nine."""
 
     TOP_LEFT = "TOP_LEFT"
     TOP_RIGHT = "TOP_RIGHT"
     BOTTOM_RIGHT = "BOTTOM_RIGHT"
     BOTTOM_LEFT = "BOTTOM_LEFT"
     CENTER = "CENTER"
+    TOP_CENTER = "TOP_CENTER"
+    MIDDLE_RIGHT = "MIDDLE_RIGHT"
+    BOTTOM_CENTER = "BOTTOM_CENTER"
+    MIDDLE_LEFT = "MIDDLE_LEFT"
 
 
 # Explanation:
@@ -117,6 +126,7 @@ class CalibrationSample(BaseModel):
     averaged over the confirmed hold window to reduce single-frame noise.
     """
 
+    pose_version: int = POSE_VERSION
     target: CalibrationTarget
     screen_x: float
     screen_y: float
@@ -162,6 +172,7 @@ class CandidateBaseline(BaseModel):
     baseline as one input among several.
     """
 
+    pose_version: int = POSE_VERSION
     created_at: float
     sample_count: int
 
@@ -211,6 +222,13 @@ class EventType(str, Enum):
     RUN = "RUN"
     COMPILE = "COMPILE"
     SUBMIT = "SUBMIT"
+
+    # Browser focus signals from the Test Lab.
+    TAB_HIDDEN = "TAB_HIDDEN"
+    TAB_VISIBLE = "TAB_VISIBLE"
+    WINDOW_BLUR = "WINDOW_BLUR"
+    WINDOW_FOCUS = "WINDOW_FOCUS"
+    FULLSCREEN_EXIT = "FULLSCREEN_EXIT"
 
 
 # Explanation:

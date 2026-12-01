@@ -24,7 +24,7 @@ from pathlib import Path
 import cv2
 
 from proctor.core.models import CandidateBaseline, IdentityEnrollment
-from proctor.core.storage import EnrollmentFormatError, load_candidate_baseline, load_identity_enrollment
+from proctor.core.storage import CalibrationFormatError, EnrollmentFormatError, load_candidate_baseline, load_identity_enrollment
 from proctor.perception.camera import CameraCapture, CameraError
 from proctor.perception.face_geometry import compute_face_position
 from proctor.perception.face_landmarker import DEFAULT_MODEL_PATH, FaceLandmarker, FaceLandmarkerError
@@ -120,7 +120,11 @@ def main() -> None:
     # Load baseline profile if provided
     baseline: CandidateBaseline | None = None
     if args.baseline is not None:
-        baseline = load_candidate_baseline(args.baseline)
+        try:
+            baseline = load_candidate_baseline(args.baseline)
+        except CalibrationFormatError as exc:
+            logger.error(str(exc))
+            raise SystemExit(1) from exc
         logger.info("Loaded baseline from %s (%d calibration samples)", args.baseline, baseline.sample_count)
 
     # Load biometric identity enrollment profile if provided

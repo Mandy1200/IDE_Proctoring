@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import json
+
 import pytest
 
 from proctor.core.models import CalibrationSample, CalibrationTarget, CandidateBaseline, FeatureRange, Landmark3D
 from proctor.core.storage import (
+    CalibrationFormatError,
     EnrollmentFormatError,
     load_calibration_samples,
     load_candidate_baseline,
@@ -73,3 +76,11 @@ def test_old_format_enrollment_gives_actionable_error(tmp_path: Path) -> None:
     )
     with pytest.raises(EnrollmentFormatError, match="enroll_identity"):
         load_identity_enrollment(path)
+
+
+@pytest.mark.parametrize(("load", "payload"), [(load_candidate_baseline, {"created_at": 1.0}), (load_calibration_samples, [{"yaw": 1.0}])])
+def test_calibration_with_outdated_angles_is_rejected(tmp_path: Path, load, payload) -> None:
+    path = tmp_path / "old.json"
+    path.write_text(json.dumps(payload))
+    with pytest.raises(CalibrationFormatError, match="Recalibrate"):
+        load(path)

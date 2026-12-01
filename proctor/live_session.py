@@ -44,6 +44,7 @@ from PIL import Image, ImageTk
 from proctor.behavior.temporal_engine import TemporalBehaviorEngine
 from proctor.core.models import CandidateBaseline, Event, IdentityEnrollment
 from proctor.core.storage import (
+    CalibrationFormatError,
     EnrollmentFormatError,
     load_candidate_baseline,
     load_identity_enrollment,
@@ -367,7 +368,11 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    baseline = load_candidate_baseline(args.baseline) if args.baseline else None
+    try:
+        baseline = load_candidate_baseline(args.baseline) if args.baseline else None
+    except CalibrationFormatError as exc:
+        logger.error(str(exc))
+        raise SystemExit(1) from exc
     try:
         enrollment = load_identity_enrollment(args.enrollment) if args.enrollment else None
     except EnrollmentFormatError as exc:

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P&amp;M Test Lab</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="rec" aria-hidden="true"></span>P&amp;M Test Lab</div>
+  <nav aria-label="Main">
+    <button data-tab="run" class="tab active">Run session</button>
+    <button data-tab="replay" class="tab">Replay</button>
+    <button data-tab="results" class="tab">Results</button>
+  </nav>
+  <div class="local">Local only. Video is not saved.</div>
+</header>
+<main id="run" class="workspace">
+  <ol id="steps" class="steps"></ol>
+  <section id="stage" class="stage" aria-live="polite"></section>
+  <aside class="instruments">
+    <div class="preview">
+      <video id="video" autoplay muted playsinline></video>
+      <div id="nocam">Camera off</div>
+      <div id="watermark" hidden></div>
+    </div>
+    <dl id="readouts" class="readouts"></dl>
+    <form id="noteForm" class="note" hidden>
+      <label for="noteText">Operator note</label>
+      <textarea id="noteText" rows="2" maxlength="500" placeholder="Example: helper entered late"></textarea>
+      <button class="secondary">Add note</button>
+    </form>
+  </aside>
+</main>
+<main id="replay" class="page" hidden></main>
+<main id="results" class="page" hidden></main>
+<div id="calibration" class="calibration" hidden></div>
+<div id="toast" role="status" hidden></div>
+<canvas id="capture" hidden></canvas>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -27,14 +27,14 @@ from proctor.core.models import (
 # (478 total) — the bundled face_landmarker.task model does this by
 # default, but we guard for it being absent anyway.
 EYE_LANDMARK_INDICES: dict[str, dict[str, int]] = {
-    "left": {  # subject's left eye
+    "right": {  # subject's right eye
         "inner_corner": 133,
         "outer_corner": 33,
         "top_lid": 159,
         "bottom_lid": 145,
         "iris_center": 468,
     },
-    "right": {  # subject's right eye
+    "left": {  # subject's left eye
         "inner_corner": 362,
         "outer_corner": 263,
         "top_lid": 386,

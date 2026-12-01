@@ -15,7 +15,7 @@ import logging
 import time
 from pathlib import Path
 
-from proctor.core.storage import load_calibration_samples, save_candidate_baseline
+from proctor.core.storage import CalibrationFormatError, load_calibration_samples, save_candidate_baseline
 from proctor.perception.baseline import BaselineError, build_candidate_baseline
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -58,7 +58,11 @@ def main() -> None:
     # Determine calibration file path and load sample records
     calibration_path = args.calibration_path or _find_latest_calibration_file()
     logger.info("Loading calibration samples from %s", calibration_path)
-    samples = load_calibration_samples(calibration_path)
+    try:
+        samples = load_calibration_samples(calibration_path)
+    except CalibrationFormatError as exc:
+        logger.error(str(exc))
+        raise SystemExit(1) from exc
 
     # Compute the candidate's personalized baseline envelope
     try:

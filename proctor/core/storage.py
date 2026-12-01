@@ -11,7 +11,7 @@ from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from proctor.core.models import CalibrationSample, CandidateBaseline, Event, IdentityEnrollment
+from proctor.core.models import POSE_VERSION, CalibrationSample, CandidateBaseline, Event, IdentityEnrollment
 
 # TypeAdapter singletons for performant Pydantic JSON validation/serialization
 _CALIBRATION_SAMPLE_LIST = TypeAdapter(list[CalibrationSample])
@@ -22,6 +22,19 @@ _IDENTITY_ENROLLMENT = TypeAdapter(IdentityEnrollment)
 
 class EnrollmentFormatError(ValueError):
     pass
+
+
+class CalibrationFormatError(ValueError):
+    pass
+
+
+def _require_pose_version(path: Path, records: list) -> None:
+    # Checked on the raw JSON: the model default would hide a missing field.
+    if any(not isinstance(r, dict) or r.get("pose_version") != POSE_VERSION for r in records):
+        raise CalibrationFormatError(
+            f"{path} was recorded with outdated head angles. Recalibrate with: "
+            "python -m proctor.calibrate, then python -m proctor.build_baseline"
+        )
 
 
 # ==============================================================================
@@ -48,6 +61,7 @@ def save_calibration_samples(path: Path | str, samples: list[CalibrationSample])
 def load_calibration_samples(path: Path | str) -> list[CalibrationSample]:
     path = Path(path)
     data = json.loads(path.read_text())
+    _require_pose_version(path, data if isinstance(data, list) else [data])
     return _CALIBRATION_SAMPLE_LIST.validate_python(data)
 
 
@@ -75,6 +89,7 @@ def save_candidate_baseline(path: Path | str, baseline: CandidateBaseline) -> No
 def load_candidate_baseline(path: Path | str) -> CandidateBaseline:
     path = Path(path)
     data = json.loads(path.read_text())
+    _require_pose_version(path, [data])
     return _CANDIDATE_BASELINE.validate_python(data)
 
 
