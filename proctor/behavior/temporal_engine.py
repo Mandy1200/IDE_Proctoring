@@ -24,9 +24,10 @@ be tuned later against real data.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from proctor.behavior.context_notes import describe_question_context
+from proctor.behavior.evidence import History, cycle_evidence, insertion_evidence
 from proctor.core.models import (
     BehaviorState,
     BehaviorStateChange,
@@ -78,6 +79,7 @@ class _Cycle:
     away_end: float  # == the timestamp gaze returned to SCREEN
     answered_at: float | None = None
     had_activity_during_away: bool = False
+    directions: set[str] = field(default_factory=set)
 
     @property
     def away_duration(self) -> float:
@@ -143,6 +145,8 @@ class TemporalBehaviorEngine:
         # during the away period currently in progress (or, once gaze
         # returns, the one that just ended).
         self._activity_during_current_away = False
+        self._away_directions: set[str] = set()
+        self._history = History()
 
         # Step 13 — question-aware context. Purely a correlation tag
         # attached to output below; it changes none of the thresholds
@@ -173,6 +177,10 @@ class TemporalBehaviorEngine:
             return self._handle_activity(event)
         if event.event_type in (EventType.PASTE, EventType.LARGE_CODE_INSERTION):
             return self._handle_code_insertion(event)
+        if event.event_type == EventType.DELETE:
+            self._history.largest_delete = max(self._history.largest_delete, event.data.get("chars_removed", 0))
+        if event.event_type == EventType.TAB_HIDDEN:
+            self._history.tab_hidden_at.append(event.timestamp)
         if event.event_type == EventType.KEYBOARD_IDLE:
             self._timing_metrics.append(
                 TimingMetrics(
@@ -259,6 +267,7 @@ class TemporalBehaviorEngine:
                     away_start=away_since if away_since is not None else event.timestamp,
                     away_end=event.timestamp,
                     had_activity_during_away=self._activity_during_current_away,
+                    directions=self._away_directions,
                 )
                 self._insertion_candidate = self._pending_cycle
                 self._away_since = None
@@ -283,7 +292,11 @@ class TemporalBehaviorEngine:
 
         # Gaze left the screen (UP/DOWN/LEFT/RIGHT/UNKNOWN).
         was_already_away = self._away_since is not None
-        self._away_since = event.timestamp
+        if not was_already_away:
+            self._away_since = event.timestamp
+            self._away_directions = set()
+            self._history.look_aways += 1
+        self._away_directions.add(str(direction))
         self._pending_cycle = None  # left again before any pending cycle was answered
         self._insertion_candidate = None
         if not was_already_away:
@@ -306,6 +319,7 @@ class TemporalBehaviorEngine:
         if self._pending_cycle is not None and self._pending_cycle.answered_at is None:
             if event.timestamp - self._pending_cycle.away_end <= self._answer_window:
                 self._pending_cycle.answered_at = event.timestamp
+                self._history.answered_returns += 1
                 self._record_cycle_timing(self._pending_cycle)
                 anomaly_change = self._complete_cycle(self._pending_cycle)
                 self._pending_cycle = None
@@ -334,7 +348,22 @@ class TemporalBehaviorEngine:
             and event.timestamp - cycle.away_end <= UNATTENDED_CODE_INSERTION_WINDOW_SECONDS
         )
 
+        evidence = None
         if is_unattended_return:
+            evidence = insertion_evidence(
+                history=self._history,
+                away_start=cycle.away_start,
+                away_end=cycle.away_end,
+                inserted_at=event.timestamp,
+                chars_added=event.data.get("chars_added"),
+                directions=cycle.directions,
+                question=self._current_question,
+                window_seconds=UNATTENDED_CODE_INSERTION_WINDOW_SECONDS,
+            )
+            self._history.flagged_insertions += 1
+        self._history.insertions += 1
+
+        if evidence is not None:
             details: dict = {
                 "gaze_deviation_duration_seconds": round(cycle.away_duration, 2),
                 "editor_event": event.event_type.value,
@@ -356,6 +385,7 @@ class TemporalBehaviorEngine:
                     ),
                     window_seconds=UNATTENDED_CODE_INSERTION_WINDOW_SECONDS,
                     occurrence_count=1,
+                    evidence=evidence,
                     details=details,
                 )
             )
@@ -437,6 +467,15 @@ class TemporalBehaviorEngine:
                 ),
                 window_seconds=self._cycle_window,
                 occurrence_count=len(self._completed_cycles),
+                evidence=cycle_evidence(
+                    history=self._history,
+                    cycles=[(c.away_start, c.away_end, c.answered_at) for c in self._completed_cycles],
+                    directions=set().union(*(c.directions for c in self._completed_cycles)),
+                    active_cycles=sum(c.had_activity_during_away for c in self._completed_cycles),
+                    question=self._current_question,
+                    threshold=self._cycle_count_threshold,
+                    window_seconds=self._cycle_window,
+                ),
                 details=details,
             )
         )

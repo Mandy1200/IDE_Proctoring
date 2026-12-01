@@ -164,6 +164,7 @@ class LabSession:
         self.engine.process_event(event)
         for review in self.engine.pop_review_events():
             self.reviews.append({"t": review.timestamp, "category": review.category, "description": review.description,
+                                 "evidence": review.evidence.model_dump(),
                                  "question_id": (review.details.get("question") or {}).get("question_id")})
 
     def browser_event(self, payload: dict, now: float | None = None) -> None:

@@ -272,6 +272,14 @@ class LiveSession:
             self._append_review_log(
                 f"[{time.strftime('%H:%M:%S', time.localtime(review.timestamp))}] {review.category}: {review.description}"
             )
+            for label, lines in (
+                ("FOR", review.evidence.supports),
+                ("AGAINST", review.evidence.against),
+                ("UNKNOWN", review.evidence.limits),
+                ("WHAT IF", review.evidence.what_if),
+            ):
+                for line in lines:
+                    self._append_review_log(f"    {label}: {line}")
         self.engine.pop_timing_metrics()  # drained to keep memory bounded; not shown in this simple UI
 
         # -- render preview + status --

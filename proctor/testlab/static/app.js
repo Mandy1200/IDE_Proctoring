@@ -176,9 +176,14 @@ async function viewReplay(){
   $("replay").replaceChildren(h("div",{},h("h1",{},"Session replay"),sessions.length?[h("p",{class:"lead"},"Compare what each test expected with what P&M detected."),picker,h("div",{id:"replayBody"})]:h("p",{class:"lead"},"No sessions yet. Run one to see its timeline.")));
   if(sessions.length) await loadReplay(sessions[0].id);
 }
+function evidenceView(e){
+  if(!e) return null;
+  const part=(title,items)=>items.length?[h("strong",{},title),h("ul",{},items.map((i)=>h("li",{},i)))]:[];
+  return h("div",{class:"evidence"},part("Evidence for",e.supports),part("Evidence against",e.against.length?e.against:["None recorded. This does not make the flag proof."]),part("What P&M cannot know",e.limits),part("What would change this",e.what_if));
+}
 async function loadReplay(id){
   const r=await api(`/api/sessions/${id}`), canvas=h("canvas",{class:"timeline","aria-label":"Session timeline"});
-  $("replayBody").replaceChildren(h("h2",{},"Timeline"),canvas,h("h2",{},"Tests"),h("div",{class:"table-wrap"},h("table",{},h("thead",{},h("tr",{},["Test","Result","Measured","Required"].map((x)=>h("th",{},x)))),h("tbody",{},r.trials.map((t)=>h("tr",{},h("td",{},t.scenario),h("td",{},pill(t.passed),t.valid?"":" excluded"),h("td",{},t.measured),h("td",{},t.required)))))),h("h2",{},"Review events"),h("div",{class:"table-wrap"},h("table",{},h("tbody",{},r.reviews.length?r.reviews.map((x)=>h("tr",{},h("td",{class:"num"},`${(x.t-r.created_at).toFixed(1)}s`),h("td",{},x.category),h("td",{},x.description))):h("tr",{},h("td",{},"No review events."))))),h("div",{class:"actions"},h("button",{class:"danger",onclick:(e)=>{if(e.target.dataset.armed){guarded(async()=>{await api(`/api/sessions/${id}`,undefined,"DELETE");toast("Session deleted.");await viewReplay();})();}else{e.target.dataset.armed="1";e.target.textContent="Confirm permanent delete";}}},"Delete session")));
+  $("replayBody").replaceChildren(h("h2",{},"Timeline"),canvas,h("h2",{},"Tests"),h("div",{class:"table-wrap"},h("table",{},h("thead",{},h("tr",{},["Test","Result","Measured","Required"].map((x)=>h("th",{},x)))),h("tbody",{},r.trials.map((t)=>h("tr",{},h("td",{},t.scenario),h("td",{},pill(t.passed),t.valid?"":" excluded"),h("td",{},t.measured),h("td",{},t.required)))))),h("h2",{},"Review events"),h("div",{class:"table-wrap"},h("table",{},h("tbody",{},r.reviews.length?r.reviews.map((x)=>h("tr",{},h("td",{class:"num"},`${(x.t-r.created_at).toFixed(1)}s`),h("td",{},x.category),h("td",{},x.description,evidenceView(x.evidence)))):h("tr",{},h("td",{},"No review events."))))),h("div",{class:"actions"},h("button",{class:"danger",onclick:(e)=>{if(e.target.dataset.armed){guarded(async()=>{await api(`/api/sessions/${id}`,undefined,"DELETE");toast("Session deleted.");await viewReplay();})();}else{e.target.dataset.armed="1";e.target.textContent="Confirm permanent delete";}}},"Delete session")));
   drawTimeline(canvas,r);
 }
 function drawTimeline(canvas,r){

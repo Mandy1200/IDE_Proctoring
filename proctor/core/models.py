@@ -282,6 +282,15 @@ class BehaviorStateChange(BaseModel):
 
 # Explanation:
 #   Surfaces a noteworthy behavioral pattern (e.g. repeated cycles) for a human examiner.
+class Evidence(BaseModel):
+    """What a reviewer should weigh. Facts only, not a score or verdict."""
+
+    supports: list[str] = Field(default_factory=list)
+    against: list[str] = Field(default_factory=list)
+    limits: list[str] = Field(default_factory=list)
+    what_if: list[str] = Field(default_factory=list)
+
+
 class ReviewEvent(BaseModel):
     """A behavioral pattern flagged as worth a human reviewing.
 
@@ -297,6 +306,7 @@ class ReviewEvent(BaseModel):
     description: str
     window_seconds: float
     occurrence_count: int
+    evidence: Evidence = Field(default_factory=Evidence)
     details: dict = Field(default_factory=dict)
 
 
